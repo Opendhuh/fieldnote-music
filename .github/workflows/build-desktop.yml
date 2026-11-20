@@ -15,9 +15,9 @@ jobs:
       - name: Unzip desktop source
         shell: pwsh
         run: |
-          if (Test-Path "fieldnote-music-desktop-v0.1.0.zip") {
-            Expand-Archive -Path "fieldnote-music-desktop-v0.1.0.zip" -DestinationPath "." -Force
-          }
+       if (Test-Path "fieldnote-music-desktop-v0.1.0-fix.zip") {
+         Expand-Archive -Path "fieldnote-music-desktop-v0.1.0-fix.zip" -DestinationPath "." -Force
+       }
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
