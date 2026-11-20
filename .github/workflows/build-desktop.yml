@@ -1,0 +1,45 @@
+name: Build Fieldnote Desktop (Win11)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip desktop source
+        shell: pwsh
+        run: |
+          if (Test-Path "fieldnote-music-desktop-v0.1.0.zip") {
+            Expand-Archive -Path "fieldnote-music-desktop-v0.1.0.zip" -DestinationPath "." -Force
+          }
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        working-directory: fieldnote-music-desktop
+        run: npm install
+
+      - name: Build Tauri Windows app
+        working-directory: fieldnote-music-desktop
+        run: npm run tauri build
+
+      - name: Upload Windows Installer & Portable EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: FieldnoteMusic-Win11-v0.1.0
+          path: |
+            fieldnote-music-desktop/src-tauri/target/release/bundle/nsis/*.exe
+            fieldnote-music-desktop/src-tauri/target/release/bundle/msi/*.msi
+            fieldnote-music-desktop/src-tauri/target/release/fieldnote-music-desktop.exe
