@@ -54,6 +54,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
+import androidx.compose.material3.AlertDialog
+import com.fieldnote.music.update.ReleaseInfo
+import com.fieldnote.music.update.UpdateCheckResult
+import com.fieldnote.music.update.UpdateManager
 
 private enum class SettingsSection(
     val title: String,
@@ -84,6 +88,12 @@ fun SettingsScreen(
     var previewLyrics by remember { mutableStateOf(false) }
     var previewProgress by remember { mutableFloatStateOf(0.68f) }
     var cacheSizeLabel by remember { mutableStateOf(app.backupManager.calculateCacheSizeLabel()) }
+    val currentVersion = remember { UpdateManager.getCurrentVersionName(context) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var useUpdateMirror by remember { mutableStateOf(true) }
+    var pendingRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var isDownloadingApk by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -136,7 +146,7 @@ fun SettingsScreen(
         ) {
             Column {
                 Text("硬件改装台与设置", style = MaterialTheme.typography.titleLarge)
-                Text("CUSTOMIZER · FIELDNOTE v0.6.5", style = MaterialTheme.typography.labelSmall)
+                Text("CUSTOMIZER · FIELDNOTE v$currentVersion", style = MaterialTheme.typography.labelSmall)
             }
             Box(
                 modifier = Modifier
@@ -708,6 +718,72 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                Text("国内下载加速代理 (Mirror)", style = MaterialTheme.typography.bodyMedium)
+                                Text("直连 GitHub 缓慢时开启，加速拉取安装包", style = MaterialTheme.typography.labelSmall)
+                            }
+                            NeuButton(
+                                onClick = { useUpdateMirror = !useUpdateMirror },
+                                isCharcoal = useUpdateMirror,
+                                cornerRadius = 99.dp,
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text(
+                                    if (useUpdateMirror) "已开启" else "已关闭",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (useUpdateMirror) FieldnoteColors.AccentLime else FieldnoteColors.TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("应用版本与在线更新", style = MaterialTheme.typography.bodyMedium)
+                                Text("当前版本 v$currentVersion · 检测 GitHub 最新发行版", style = MaterialTheme.typography.labelSmall)
+                            }
+                            NeuButton(
+                                onClick = {
+                                    if (!isCheckingUpdate) {
+                                        isCheckingUpdate = true
+                                        scope.launch {
+                                            when (val res = UpdateManager.checkForUpdate(context)) {
+                                                is UpdateCheckResult.HasUpdate -> pendingRelease = res.release
+                                                is UpdateCheckResult.UpToDate -> Toast.makeText(
+                                                    context,
+                                                    "当前已是最新版本 (v${res.currentVersion})",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                is UpdateCheckResult.Error -> Toast.makeText(
+                                                    context,
+                                                    res.message,
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            isCheckingUpdate = false
+                                        }
+                                    }
+                                },
+                                isCharcoal = true,
+                                cornerRadius = 99.dp,
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text(
+                                    if (isCheckingUpdate) "检查中..." else "检查更新",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FieldnoteColors.AccentLime,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                            }
+                        }modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text("临时封面与日志缓存", style = MaterialTheme.typography.bodyMedium)
                                 Text("当前占用 $cacheSizeLabel（清理绝不动歌单与日记）", style = MaterialTheme.typography.labelSmall)
                             }
@@ -733,6 +809,114 @@ fun SettingsScreen(
  * 深炭黑硬件胶囊控制坞：
  * 还原精密音频硬件控制台质感 —— 弹性滑动微凸选中块 + 底部发光强调色指示灯条 + 异常呼吸微光点
  */
+pendingRelease?.let { release ->
+        AlertDialog(
+            onDismissRequest = { if (!isDownloadingApk) pendingRelease = null },
+            containerColor = FieldnoteColors.SurfaceRaised,
+            title = {
+                Text(
+                    "发现新版本 ${release.tagName}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = FieldnoteColors.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        release.releaseNotes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FieldnoteColors.TextSecondary
+                    )
+                    if (isDownloadingApk) {
+                        val percent = (downloadProgress * 100).toInt()
+                        Text(
+                            "正在下载安装包... $percent%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FieldnoteColors.AccentLime
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(FieldnoteColors.SurfaceRecessed)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(downloadProgress.coerceIn(0f, 1f))
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(FieldnoteColors.AccentLime)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                NeuButton(
+                    onClick = {
+                        if (!isDownloadingApk) {
+                            isDownloadingApk = true
+                            downloadProgress = 0f
+                            scope.launch {
+                                val res = UpdateManager.downloadApk(
+                                    context = context,
+                                    downloadUrl = release.apkDownloadUrl,
+                                    useMirror = useUpdateMirror,
+                                    onProgress = { downloadProgress = it }
+                                )
+                                isDownloadingApk = false
+                                res.onSuccess { file ->
+                                    val launched = UpdateManager.installApk(context, file)
+                                    if (!launched) {
+                                        Toast.makeText(
+                                            context,
+                                            "请先在系统设置中允许安装未知应用，返回后再次点击安装",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else {
+                                        pendingRelease = null
+                                    }
+                                }.onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        "下载失败：${err.message}，可尝试切换加速代理开关",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                    isCharcoal = true,
+                    cornerRadius = 12.dp,
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text(
+                        if (isDownloadingApk) "下载中..." else "立即下载安装",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FieldnoteColors.AccentLime,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
+            },
+            dismissButton = {
+                if (!isDownloadingApk) {
+                    NeuButton(
+                        onClick = { pendingRelease = null },
+                        cornerRadius = 12.dp,
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            "稍后再说",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FieldnoteColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
+            }
+        )
+    }
 @Composable
 private fun HardwareCapsuleDock(
     sections: List<SettingsSection>,
