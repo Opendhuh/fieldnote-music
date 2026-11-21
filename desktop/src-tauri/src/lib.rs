@@ -1,0 +1,711 @@
+use axum::{
+    body::Body,
+    extract::{Path as AxumPath, State as AxumState},
+    http::{header, HeaderMap, StatusCode},
+    response::Response,
+    routing::get,
+    Router,
+};
+use chrono::Local;
+use regex::Regex;
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WindowEvent,
+};
+
+const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogEntry {
+    pub time: String,
+    pub level: String, // INFO | WARN | ERROR
+    pub tag: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Track {
+    pub id: String,
+    pub source: String, // BILI | NCM | QQ
+    pub source_id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover_url: String,
+    pub duration_ms: u64,
+    pub quality_tag: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedStream {
+    pub proxy_url: String,
+    pub bitrate_tag: String,
+    pub actual_source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LyricLine {
+    pub time_ms: u64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone)]
+struct ProxyTarget {
+    url: String,
+    referer: String,
+    cookie: Option<String>,
+}
+
+#[derive(Clone)]
+struct ProxyState {
+    client: Client,
+    targets: Arc<Mutex<HashMap<String, ProxyTarget>>>,
+}
+
+struct AppState {
+    client: Client,
+    proxy_port: u16,
+    targets: Arc<Mutex<HashMap<String, ProxyTarget>>>,
+    cookies: Arc<Mutex<HashMap<String, String>>>,
+    logs: Arc<Mutex<Vec<LogEntry>>>,
+    data_dir: PathBuf,
+}
+
+impl AppState {
+    fn log(&self, app: &AppHandle, level: &str, tag: &str, msg: impl Into<String>) {
+        let entry = LogEntry {
+            time: Local::now().format("%H:%M:%S%.3f").to_string(),
+            level: level.to_string(),
+            tag: tag.to_string(),
+            message: msg.into(),
+        };
+        if let Ok(mut guard) = self.logs.lock() {
+            guard.push(entry.clone());
+            if guard.len() > 500 {
+                let overflow = guard.len() - 500;
+                guard.drain(0..overflow);
+            }
+        }
+        let _ = app.emit("fieldnote-log", &entry);
+    }
+
+    fn cookie_for(&self, source: &str) -> Option<String> {
+        self.cookies
+            .lock()
+            .ok()
+            .and_then(|m| m.get(source).cloned())
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    fn save_cookies_disk(&self) {
+        if let Ok(map) = self.cookies.lock() {
+            let _ = fs::create_dir_all(&self.data_dir);
+            let path = self.data_dir.join("cookies.json");
+            if let Ok(text) = serde_json::to_string_pretty(&*map) {
+                let _ = fs::write(path, text);
+            }
+        }
+    }
+}
+
+async fn proxy_stream_handler(
+    AxumPath(id): AxumPath<String>,
+    AxumState(state): AxumState<ProxyState>,
+    req_headers: HeaderMap,
+) -> Response {
+    let target = {
+        let guard = state.targets.lock().unwrap();
+        guard.get(&id).cloned()
+    };
+
+    let Some(target) = target else {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::from("Stream not found"))
+            .unwrap();
+    };
+
+    let mut builder = state
+        .client
+        .get(&target.url)
+        .header("User-Agent", UA)
+        .header("Referer", &target.referer);
+
+    if let Some(c) = &target.cookie {
+        builder = builder.header("Cookie", c);
+    }
+    if let Some(range) = req_headers.get(header::RANGE) {
+        if let Ok(r) = range.to_str() {
+            builder = builder.header("Range", r);
+        }
+    }
+
+    match builder.send().await {
+        Ok(upstream) => {
+            let status = StatusCode::from_u16(upstream.status().as_u16())
+                .unwrap_or(StatusCode::OK);
+            let mut resp = Response::builder()
+                .status(status)
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+
+            for h in [
+                header::CONTENT_TYPE,
+                header::CONTENT_LENGTH,
+                header::CONTENT_RANGE,
+                header::ACCEPT_RANGES,
+            ] {
+                if let Some(val) = upstream.headers().get(&h) {
+                    resp = resp.header(h, val.clone());
+                }
+            }
+
+            let stream = upstream.bytes_stream();
+            resp.body(Body::from_stream(stream)).unwrap()
+        }
+        Err(e) => Response::builder()
+            .status(StatusCode::BAD_GATEWAY)
+            .body(Body::from(format!("Upstream error: {}", e)))
+            .unwrap(),
+    }
+}
+
+#[tauri::command]
+fn get_logs(state: State<AppState>) -> Vec<LogEntry> {
+    state.logs.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn clear_logs(state: State<AppState>) {
+    if let Ok(mut g) = state.logs.lock() {
+        g.clear();
+    }
+}
+
+#[tauri::command]
+fn append_frontend_log(app: AppHandle, state: State<AppState>, level: String, tag: String, message: String) {
+    state.log(&app, &level, &tag, message);
+}
+
+#[tauri::command]
+fn get_auth_status(state: State<AppState>) -> HashMap<String, bool> {
+    let mut res = HashMap::new();
+    res.insert("BILI".to_string(), state.cookie_for("BILI").map(|c| c.contains("SESSDATA=")).unwrap_or(false));
+    res.insert("NCM".to_string(), state.cookie_for("NCM").map(|c| c.contains("MUSIC_U=")).unwrap_or(false));
+    res.insert("QQ".to_string(), state.cookie_for("QQ").map(|c| c.contains("qm_keyst=")).unwrap_or(false));
+    res
+}
+
+#[tauri::command]
+fn save_cookie(app: AppHandle, state: State<AppState>, source: String, cookie: String) {
+    if let Ok(mut map) = state.cookies.lock() {
+        if cookie.trim().is_empty() {
+            map.remove(&source);
+        } else {
+            map.insert(source.clone(), cookie.trim().to_string());
+        }
+    }
+    state.save_cookies_disk();
+    state.log(&app, "INFO", "AUTH", format!("已更新 {} Cookie 凭证", source));
+}
+
+async fn search_bili(client: &Client, cookie: Option<String>, keyword: &str) -> Result<Vec<Track>, String> {
+    let encoded = urlencoding::encode(keyword);
+    let url = format!("https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={}&page=1", encoded);
+    let mut req = client.get(&url).header("User-Agent", UA).header("Referer", "https://www.bilibili.com/");
+    if let Some(c) = cookie {
+        req = req.header("Cookie", c);
+    }
+    let text = req.send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let list = v["data"]["result"].as_array().cloned().unwrap_or_default();
+    let tag_re = Regex::new(r"<[^>]+>").unwrap();
+
+    let mut out = Vec::new();
+    for item in list.into_iter().take(15) {
+        let Some(bvid) = item["bvid"].as_str() else { continue };
+        let raw_title = item["title"].as_str().unwrap_or("未知视频");
+        let title = tag_re.replace_all(raw_title, "").to_string();
+        let artist = item["author"].as_str().unwrap_or("UP主").to_string();
+        let mut cover = item["pic"].as_str().unwrap_or("").to_string();
+        if cover.starts_with("//") {
+            cover = format!("https:{}", cover);
+        } else if cover.starts_with("http://") {
+            cover = cover.replacen("http://", "https://", 1);
+        }
+        let dur_str = item["duration"].as_str().unwrap_or("0:00");
+        let parts: Vec<u64> = dur_str.split(':').filter_map(|p| p.parse().ok()).collect();
+        let duration_ms = match parts.as_slice() {
+            [m, s] => (m * 60 + s) * 1000,
+            [h, m, s] => (h * 3600 + m * 60 + s) * 1000,
+            _ => 0,
+        };
+        out.push(Track {
+            id: format!("BILI:{}", bvid),
+            source: "BILI".to_string(),
+            source_id: bvid.to_string(),
+            title,
+            artist,
+            cover_url: cover,
+            duration_ms,
+            quality_tag: "192K DASH".to_string(),
+        });
+    }
+    Ok(out)
+}
+
+async fn search_ncm(client: &Client, cookie: Option<String>, keyword: &str) -> Result<Vec<Track>, String> {
+    let encoded = urlencoding::encode(keyword);
+    let url = format!("https://music.163.com/api/search/get/web?s={}&type=1&limit=15&offset=0", encoded);
+    let mut req = client.get(&url).header("User-Agent", UA).header("Referer", "https://music.163.com/");
+    if let Some(c) = cookie {
+        req = req.header("Cookie", c);
+    }
+    let text = req.send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let songs = v["result"]["songs"].as_array().cloned().unwrap_or_default();
+
+    let mut out = Vec::new();
+    for s in songs {
+        let Some(id) = s["id"].as_u64() else { continue };
+        let title = s["name"].as_str().unwrap_or("未知歌曲").to_string();
+        let artist = s["artists"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|a| a["name"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            })
+            .filter(|x| !x.is_empty())
+            .unwrap_or_else(|| "未知歌手".to_string());
+        let cover = s["album"]["picUrl"]
+            .as_str()
+            .unwrap_or("")
+            .replacen("http://", "https://", 1);
+        let duration_ms = s["duration"].as_u64().unwrap_or(0);
+        out.push(Track {
+            id: format!("NCM:{}", id),
+            source: "NCM".to_string(),
+            source_id: id.to_string(),
+            title,
+            artist,
+            cover_url: cover,
+            duration_ms,
+            quality_tag: "NCM 320K".to_string(),
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn search_tracks(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    keyword: String,
+    source_filter: Option<String>,
+) -> Result<Vec<Track>, String> {
+    let kw = keyword.trim().to_string();
+    if kw.is_empty() {
+        return Ok(vec![]);
+    }
+    state.log(&app, "INFO", "SEARCH", format!("聚合搜索: {} (filter={:?})", kw, source_filter));
+
+    let filter = source_filter.as_deref();
+    let mut results = Vec::new();
+
+    if filter.is_none() || filter == Some("BILI") {
+        match search_bili(&state.client, state.cookie_for("BILI"), &kw).await {
+            Ok(list) => {
+                state.log(&app, "INFO", "BILI", format!("搜索返回 {} 条", list.len()));
+                results.extend(list);
+            }
+            Err(e) => state.log(&app, "ERROR", "BILI", format!("搜索失败: {}", e)),
+        }
+    }
+
+    if filter.is_none() || filter == Some("NCM") {
+        match search_ncm(&state.client, state.cookie_for("NCM"), &kw).await {
+            Ok(list) => {
+                state.log(&app, "INFO", "NCM", format!("搜索返回 {} 条", list.len()));
+                results.extend(list);
+            }
+            Err(e) => state.log(&app, "ERROR", "NCM", format!("搜索失败: {}", e)),
+        }
+    }
+
+    Ok(results)
+}
+
+async fn resolve_bili_audio(client: &Client, cookie: Option<String>, bvid: &str) -> Result<(String, String), String> {
+    let view_url = format!("https://api.bilibili.com/x/web-interface/view?bvid={}", bvid);
+    let mut req = client.get(&view_url).header("User-Agent", UA).header("Referer", "https://www.bilibili.com/");
+    if let Some(c) = &cookie {
+        req = req.header("Cookie", c);
+    }
+    let view_text = req.send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let view_json: Value = serde_json::from_str(&view_text).map_err(|e| e.to_string())?;
+    let cid = view_json["data"]["cid"]
+        .as_u64()
+        .ok_or_else(|| "B站视频缺少 cid".to_string())?;
+
+    let play_url = format!(
+        "https://api.bilibili.com/x/player/playurl?bvid={}&cid={}&fnval=16",
+        bvid, cid
+    );
+    let mut preq = client.get(&play_url).header("User-Agent", UA).header("Referer", "https://www.bilibili.com/");
+    if let Some(c) = &cookie {
+        preq = preq.header("Cookie", c);
+    }
+    let play_text = preq.send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let play_json: Value = serde_json::from_str(&play_text).map_err(|e| e.to_string())?;
+
+    let audios = play_json["data"]["dash"]["audio"]
+        .as_array()
+        .ok_or_else(|| "未返回 DASH 音频流".to_string())?;
+
+    let best = audios
+        .iter()
+        .max_by_key(|a| a["bandwidth"].as_u64().unwrap_or(0))
+        .ok_or_else(|| "DASH 音频列表为空".to_string())?;
+
+    let audio_url = best["baseUrl"]
+        .as_str()
+        .or_else(|| best["base_url"].as_str())
+        .ok_or_else(|| "缺少音频直链".to_string())?;
+
+    Ok((audio_url.to_string(), "192K DASH".to_string()))
+}
+
+async fn resolve_ncm_audio(client: &Client, cookie: Option<String>, song_id: &str) -> Result<(String, String), String> {
+    let url = format!("https://music.163.com/api/song/enhance/player/url?ids=[{}]&br=320000", song_id);
+    let mut req = client.get(&url).header("User-Agent", UA).header("Referer", "https://music.163.com/");
+    if let Some(c) = &cookie {
+        req = req.header("Cookie", c);
+    }
+    let text = req.send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let item = v["data"].as_array().and_then(|a| a.first());
+    let stream_url = item
+        .and_then(|i| i["url"].as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "网易云无直链(VIP/版权受限)".to_string())?;
+    let br = item.and_then(|i| i["br"].as_u64()).unwrap_or(128000);
+    let tag = if br >= 999000 {
+        "NCM FLAC"
+    } else if br >= 320000 {
+        "NCM 320K"
+    } else {
+        "NCM 128K"
+    };
+    Ok((stream_url.replacen("http://", "https://", 1), tag.to_string()))
+}
+
+#[tauri::command]
+async fn resolve_track_stream(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: Track,
+) -> Result<ResolvedStream, String> {
+    state.log(&app, "INFO", &track.source, format!("解析音频流: {} ({})", track.title, track.source_id));
+
+    let mut actual_source = track.source.clone();
+    let resolved = match track.source.as_str() {
+        "BILI" => resolve_bili_audio(&state.client, state.cookie_for("BILI"), &track.source_id).await,
+        "NCM" => {
+            let ncm_res = resolve_ncm_audio(&state.client, state.cookie_for("NCM"), &track.source_id).await;
+            if ncm_res.is_ok() {
+                ncm_res
+            } else {
+                state.log(&app, "WARN", "PLAYER", format!("网易云受限，自动尝试 B 站换源: {}", track.title));
+                let kw = format!("{} {}", track.title, track.artist);
+                let bili_list = search_bili(&state.client, state.cookie_for("BILI"), &kw).await?;
+                let first = bili_list.first().ok_or_else(|| "B站未找到可替换音源".to_string())?;
+                actual_source = "BILI".to_string();
+                let (u, _) = resolve_bili_audio(&state.client, state.cookie_for("BILI"), &first.source_id).await?;
+                Ok((u, "BILI 换源".to_string()))
+            }
+        }
+        other => Err(format!("暂不支持的音源: {}", other)),
+    };
+
+    let (real_url, tag) = match resolved {
+        Ok(pair) => pair,
+        Err(e) => {
+            state.log(&app, "ERROR", "PLAYER", format!("解析失败 ({}): {}", track.title, e));
+            return Err(e);
+        }
+    };
+
+    let key = format!("s_{}", Local::now().timestamp_millis());
+    let referer = if actual_source == "BILI" {
+        "https://www.bilibili.com/".to_string()
+    } else {
+        "https://music.163.com/".to_string()
+    };
+
+    {
+        let mut guard = state.targets.lock().unwrap();
+        guard.insert(
+            key.clone(),
+            ProxyTarget {
+                url: real_url,
+                referer,
+                cookie: state.cookie_for(&actual_source),
+            },
+        );
+    }
+
+    let proxy_url = format!("http://127.0.0.1:{}/stream/{}", state.proxy_port, key);
+    state.log(&app, "INFO", "PLAYER", format!("开始播放: {} [{}]", track.title, tag));
+
+    Ok(ResolvedStream {
+        proxy_url,
+        bitrate_tag: tag,
+        actual_source,
+    })
+}
+
+#[tauri::command]
+async fn fetch_lyrics(app: AppHandle, state: State<'_, AppState>, track: Track) -> Result<Vec<LyricLine>, String> {
+    let song_id = if track.source == "NCM" {
+        Some(track.source_id.clone())
+    } else {
+        let clean_re = Regex::new(r"【.*?】|\[.*?]|（.*?）|\(.*?\)").unwrap();
+        let cleaned = clean_re.replace_all(&track.title, " ").trim().to_string();
+        let kw = if cleaned.is_empty() { track.title.clone() } else { cleaned };
+        search_ncm(&state.client, state.cookie_for("NCM"), &kw)
+            .await
+            .ok()
+            .and_then(|v| v.first().map(|t| t.source_id.clone()))
+    };
+
+    let Some(id) = song_id else { return Ok(vec![]) };
+    let url = format!("https://music.163.com/api/song/lyric?id={}&lv=1&tv=-1", id);
+    let Ok(resp) = state.client.get(&url).header("User-Agent", UA).header("Referer", "https://music.163.com/").send().await else {
+        return Ok(vec![]);
+    };
+    let Ok(text) = resp.text().await else { return Ok(vec![]) };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else { return Ok(vec![]) };
+    let raw = v["lrc"]["lyric"].as_str().unwrap_or("");
+
+    let line_re = Regex::new(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]").unwrap();
+    let mut lines = Vec::new();
+    for row in raw.lines() {
+        let content = line_re.replace_all(row, "").trim().to_string();
+        if content.is_empty() {
+            continue;
+        }
+        for cap in line_re.captures_iter(row) {
+            let min: u64 = cap[1].parse().unwrap_or(0);
+            let sec: u64 = cap[2].parse().unwrap_or(0);
+            let ms: u64 = cap.get(3).map(|m| {
+                let s = m.as_str();
+                let n: u64 = s.parse().unwrap_or(0);
+                match s.len() {
+                    1 => n * 100,
+                    2 => n * 10,
+                    _ => n,
+                }
+            }).unwrap_or(0);
+            lines.push(LyricLine {
+                time_ms: min * 60_000 + sec * 1_000 + ms,
+                text: content.clone(),
+            });
+        }
+    }
+    lines.sort_by_key(|l| l.time_ms);
+    if !lines.is_empty() {
+        state.log(&app, "INFO", "LYRIC", format!("已加载歌词: {} ({} 行)", track.title, lines.len()));
+    }
+    Ok(lines)
+}
+
+
+#[tauri::command]
+async fn open_login_window(app: AppHandle, state: State<'_, AppState>, source: String) -> Result<(), String> {
+    let (label, title, login_url) = match source.as_str() {
+        "BILI" => ("login-bili", "登录哔哩哔哩 · 登录后点击「捕获登录凭证」", "https://passport.bilibili.com/login"),
+        "NCM" => ("login-ncm", "登录网易云音乐 · 登录后点击「捕获登录凭证」", "https://music.163.com/#/login"),
+        "QQ" => ("login-qq", "登录 QQ 音乐 · 登录后点击「捕获登录凭证」", "https://y.qq.com/"),
+        _ => return Err(format!("未知音源: {}", source)),
+    };
+
+    if let Some(existing) = app.get_webview_window(label) {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let parsed = url::Url::parse(login_url).map_err(|e| e.to_string())?;
+    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::External(parsed))
+        .title(title)
+        .inner_size(980.0, 720.0)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    state.log(&app, "INFO", "AUTH", format!("已拉起 {} 原生登录窗口", source));
+    Ok(())
+}
+
+#[tauri::command]
+async fn capture_login_cookies(app: AppHandle, state: State<'_, AppState>, source: String) -> Result<bool, String> {
+    let (label, target_url, key_name) = match source.as_str() {
+        "BILI" => ("login-bili", "https://www.bilibili.com/", "SESSDATA="),
+        "NCM" => ("login-ncm", "https://music.163.com/", "MUSIC_U="),
+        "QQ" => ("login-qq", "https://y.qq.com/", "qm_keyst="),
+        _ => return Err(format!("未知音源: {}", source)),
+    };
+
+    let Some(win) = app.get_webview_window(label) else {
+        return Err("请先点击「拉起登录窗口」并完成登录".to_string());
+    };
+
+    let parsed = url::Url::parse(target_url).map_err(|e| e.to_string())?;
+    let cookies = win.cookies_for_url(parsed).map_err(|e| e.to_string())?;
+    let cookie_str = cookies
+        .iter()
+        .map(|c| format!("{}={}", c.name(), c.value()))
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    if !cookie_str.contains(key_name) {
+        state.log(&app, "WARN", "AUTH", format!("暂未检测到 {} 核心登录凭证 ({})，请确认已在窗口内登录成功", source, key_name));
+        return Ok(false);
+    }
+
+    if let Ok(mut map) = state.cookies.lock() {
+        map.insert(source.clone(), cookie_str);
+    }
+    state.save_cookies_disk();
+    let _ = win.close();
+    state.log(&app, "INFO", "AUTH", format!("成功捕获 {} 登录凭证并已持久化保存", source));
+    Ok(true)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let client = Client::builder().build().expect("reqwest client");
+            let targets = Arc::new(Mutex::new(HashMap::new()));
+            let proxy_state = ProxyState {
+                client: client.clone(),
+                targets: targets.clone(),
+            };
+
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind local proxy");
+            listener.set_nonblocking(true).expect("nonblocking");
+            let proxy_port = listener.local_addr().unwrap().port();
+
+            tauri::async_runtime::spawn(async move {
+                let tokio_listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                let router = Router::new()
+                    .route("/stream/:id", get(proxy_stream_handler))
+                    .with_state(proxy_state);
+                let _ = axum::serve(tokio_listener, router).await;
+            });
+
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+
+            let loaded_cookies: HashMap<String, String> = fs::read_to_string(data_dir.join("cookies.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+
+            let state = AppState {
+                client,
+                proxy_port,
+                targets,
+                cookies: Arc::new(Mutex::new(loaded_cookies)),
+                logs: Arc::new(Mutex::new(Vec::new())),
+                data_dir,
+            };
+
+            state.log(
+                app.handle(),
+                "INFO",
+                "SYS",
+                format!("Fieldnote Music Desktop v0.4.0 启动 · Windows 11 · 本地流代理端口 {}", proxy_port),
+            );
+
+            app.manage(state);
+
+            // System Tray (Windows 11)
+            let show_i = MenuItem::with_id(app, "show", "显示主控制台", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "退出 Fieldnote Music", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+
+            if let Some(icon) = app.default_window_icon().cloned() {
+                let _ = TrayIconBuilder::new()
+                    .icon(icon)
+                    .tooltip("Fieldnote Music · Desktop Console")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id.as_ref() {
+                        "show" => {
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
+                            }
+                        }
+                        "quit" => {
+                            app.exit(0);
+                        }
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            let app = tray.app_handle();
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
+                            }
+                        }
+                    })
+                    .build(app);
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_logs,
+            clear_logs,
+            append_frontend_log,
+            get_auth_status,
+            save_cookie,
+            search_tracks,
+            resolve_track_stream,
+            fetch_lyrics,
+            open_login_window,
+            capture_login_cookies
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Fieldnote Music Desktop");
+}
