@@ -779,7 +779,11 @@ fun SettingsScreen(
                                     modifier = Modifier.padding(horizontal = 12.dp)
                                 )
                             }
-                        }modifier = Modifier.fillMaxWidth(),
+                        }
+
+                Spacer(Modifier.height(14.dp))
+                Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
