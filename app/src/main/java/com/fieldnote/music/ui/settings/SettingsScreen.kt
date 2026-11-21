@@ -803,12 +803,6 @@ fun SettingsScreen(
             }
         }
     }
-}
-
-/**
- * 深炭黑硬件胶囊控制坞：
- * 还原精密音频硬件控制台质感 —— 弹性滑动微凸选中块 + 底部发光强调色指示灯条 + 异常呼吸微光点
- */
 pendingRelease?.let { release ->
         AlertDialog(
             onDismissRequest = { if (!isDownloadingApk) pendingRelease = null },
@@ -917,6 +911,12 @@ pendingRelease?.let { release ->
             }
         )
     }
+}
+
+/**
+ * 深炭黑硬件胶囊控制坞：
+ * 还原精密音频硬件控制台质感 —— 弹性滑动微凸选中块 + 底部发光强调色指示灯条 + 异常呼吸微光点
+ */
 @Composable
 private fun HardwareCapsuleDock(
     sections: List<SettingsSection>,
