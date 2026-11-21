@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 外层冷灰底板 -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#DCE1E8" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+    <!-- 右下柔和深影 -->
+    <item android:left="3dp" android:top="3dp" android:right="1dp" android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#C2CBD6" />
+            <corners android:radius="22dp" />
+        </shape>
+    </item>
+    <!-- 左上纯白高光 -->
+    <item android:left="1dp" android:top="1dp" android:right="3dp" android:bottom="3dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFFFFF" />
+            <corners android:radius="22dp" />
+        </shape>
+    </item>
+    <!-- 哑光微凸主面板 -->
+    <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#F6F8FA"
+                android:endColor="#EAEFF4" />
+            <corners android:radius="21dp" />
+        </shape>
+    </item>
+</layer-list>
