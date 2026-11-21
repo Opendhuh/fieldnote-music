@@ -3,7 +3,12 @@ name: Build Fieldnote Android APK
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -28,10 +33,26 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > app/fieldnote-debug.keystore
 
       - name: Build Debug APK
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: gradle assembleDebug --stacktrace
+
+      - name: Rename APK for Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_NAME=${GITHUB_REF#refs/tags/}
+          cp app/build/outputs/apk/debug/app-debug.apk "fieldnote-music-${TAG_NAME}.apk"
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: fieldnote-music-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: fieldnote-music-*.apk
+          generate_release_notes: true
