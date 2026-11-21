@@ -8,5 +8,5 @@
 - **完整播放队列与循环模式**：支持列表循环 / 单曲循环 / 随机播放、上一首 / 下一首切歌、以及播放目录弹窗。
 
 ## Contributors
-- Opendhuh
-- Gemini (AI Collaborator)
+- Opendhuh（20％）
+- Gemini (AI Collaborator)（80％）
