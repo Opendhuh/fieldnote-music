@@ -10,3 +10,4 @@
 ## Contributors
 - Opendhuh（20％）
 - Gemini (AI Collaborator)（80％）
+- GPT (AI Collaborator)（DESKTOP 80％）
