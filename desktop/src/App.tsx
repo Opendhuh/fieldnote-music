@@ -51,6 +51,8 @@ import { DiaryView } from "./components/DiaryView";
 import { LibraryView, PlaylistDialog, BiliFolder, SourceFilter } from "./components/LibraryView";
 import { AppearanceSettings, PlayerProgress, appearanceStyle, readAppearance } from "./components/AppearanceSettings";
 import { CompactPlayer, QueueView } from "./components/QueueView";
+import { PlayerArtwork } from "./components/PlayerArtwork";
+import { LyricsPanel } from "./components/LyricsPanel";
 
 type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS" | "APPEARANCE";
 type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
@@ -693,10 +695,11 @@ export default function App() {
   const queueView = (
     <QueueView queue={queue} currentIndex={currentIndex} onPlay={(index) => void playFromList(queue, index)} onRemove={removeQueued} />
   );
+  const playbackProgress = durationMs > 0 ? positionMs / durationMs : 0;
 
   return (
     <div className={"fn-app relative h-screen w-screen bg-canvas flex flex-col gap-3.5 overflow-hidden " + (mini ? "p-3" : "p-4")}
-      data-theme={appearance.theme} data-frame={appearance.frame} data-lyrics={appearance.lyrics} data-cover={appearance.cover}
+      data-theme={appearance.theme} data-frame={appearance.frame} data-lyrics={appearance.lyrics} data-playing={isPlaying}
       style={appearanceStyle(appearance)}>
       <audio
         ref={audioRef}
@@ -739,6 +742,7 @@ export default function App() {
       {monitorOpen && currentTrack ? (
         <SpectralMonitor
           track={currentTrack}
+          cover={appearance.cover}
           isPlaying={isPlaying}
           positionMs={positionMs}
           durationMs={durationMs}
@@ -869,7 +873,11 @@ export default function App() {
               />
             )}
 
-            {tab === "APPEARANCE" && <AppearanceSettings value={appearance} onChange={setAppearance} />}
+            {tab === "APPEARANCE" && (
+              <AppearanceSettings value={appearance} onChange={setAppearance} track={currentTrack} isPlaying={isPlaying}
+                playbackProgress={playbackProgress} lyrics={lyrics} activeLyricIndex={activeLyricIdx}
+                onSeek={seekTo} durationMs={durationMs} />
+            )}
 
             {tab === "CALENDAR" && (
               <CalendarView
@@ -1131,19 +1139,11 @@ export default function App() {
             <aside className="w-60 lg:w-64 xl:w-80 neu-raised rounded-3xl p-4 flex flex-col gap-3 shrink-0 min-h-0">
               <button
                 onClick={() => currentTrack && setMonitorOpen(true)}
-                className="fn-cover fn-frame neu-pressed rounded-2xl p-2.5 aspect-square w-full max-h-48 flex items-center justify-center overflow-hidden cursor-pointer shrink-0"
+                className="rounded-2xl aspect-square w-full max-h-48 cursor-pointer shrink-0 disabled:cursor-default"
                 title="点击展开全屏山脊监听台"
+                disabled={!currentTrack}
               >
-                {currentTrack?.cover_url ? (
-                  <img
-                    src={currentTrack.cover_url}
-                    referrerPolicy="no-referrer"
-                    alt={currentTrack.title}
-                    className="w-full h-full object-cover rounded-xl"
-                  />
-                ) : (
-                  <span className="font-mono text-xs text-neutral-400">NO SIGNAL</span>
-                )}
+                <PlayerArtwork track={currentTrack} cover={appearance.cover} progress={playbackProgress} />
               </button>
               <div className="text-center">
                 <p className="text-sm font-bold truncate">{currentTrack?.title ?? "等待播放"}</p>
@@ -1158,25 +1158,7 @@ export default function App() {
               {panel === "queue" ? (
                 <div className="flex-1 neu-pressed rounded-xl p-2 overflow-y-auto">{queueView}</div>
               ) : (
-              <div className="flex-1 neu-pressed dot-matrix fn-lyrics rounded-2xl p-4 overflow-y-auto space-y-2.5 text-center">
-                {lyrics.length === 0 ? (
-                  <p className="text-xs text-neutral-400 mt-10">暂无同步歌词</p>
-                ) : (
-                  lyrics.map((line, i) => (
-                    <p
-                      key={`${line.time_ms}-${i}`}
-                      onClick={() => seekTo(line.time_ms)}
-                      className={`cursor-pointer transition ${
-                        i === activeLyricIdx
-                          ? "text-sm font-bold text-charcoal"
-                          : "text-xs text-neutral-400 hover:text-neutral-600"
-                      }`}
-                    >
-                      {line.text}
-                    </p>
-                  ))
-                )}
-              </div>
+                <LyricsPanel lyrics={lyrics} activeIndex={activeLyricIdx} isPlaying={isPlaying} onSeek={seekTo} />
               )}
             </aside>
           )}
@@ -1217,7 +1199,8 @@ export default function App() {
           </button>
           <button
             onClick={togglePlay}
-            className="w-10 h-10 rounded-full bg-limeSignal text-charcoal flex items-center justify-center hover:scale-105 transition"
+            aria-label={isPlaying ? "暂停" : "播放"}
+            className="fn-play-control w-10 h-10 rounded-full bg-limeSignal text-charcoal flex items-center justify-center"
           >
             {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
           </button>
@@ -1240,7 +1223,7 @@ export default function App() {
             <PlayerProgress
               appearance={appearance}
               seedKey={currentTrack?.id ?? "idle"}
-              progress={durationMs > 0 ? positionMs / durationMs : 0}
+              progress={playbackProgress}
               isPlaying={isPlaying}
               onSeek={(frac) => seekTo(frac * durationMs)}
             />

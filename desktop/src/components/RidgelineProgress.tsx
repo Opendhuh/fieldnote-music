@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { useReducedMotion } from "./useReducedMotion";
 
 interface Props {
   seedKey: string;
@@ -25,6 +26,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
   const particlesRef = useRef<Particle[]>([]);
   const phaseRef = useRef(0);
   const progressRef = useRef(progress);
+  const reducedMotion = useReducedMotion();
   progressRef.current = progress;
 
   useEffect(() => {
@@ -34,6 +36,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const moving = isPlaying && !reducedMotion;
     let rafId = 0;
 
     const spawnParticle = (): Particle => ({
@@ -71,7 +74,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
       const p = Math.max(0, Math.min(1, progressRef.current));
       const startX = padX;
       const cursorX = startX + p * trackW;
-      const phase = phaseRef.current;
+      const phase = reducedMotion ? 0 : phaseRef.current;
 
       // 1. Subtle recessed glass track
       const trackH = 5;
@@ -110,10 +113,10 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
 
       // 3. Aurora particles flying from start line and converging onto the yellow dot
       // Closer to the end -> denser particle stream!
-      const desiredCount = isPlaying ? Math.floor(6 + Math.pow(p, 1.35) * 52) : 0;
-      const list = particlesRef.current;
+      const desiredCount = Math.floor(6 + Math.pow(p, 1.35) * 52);
+      const list = reducedMotion ? [] : particlesRef.current;
 
-      if (isPlaying && p > 0.01) {
+      if (moving && p > 0.01) {
         if (list.length < desiredCount && Math.random() < 0.35 + p * 0.55) {
           list.push(spawnParticle());
         }
@@ -124,7 +127,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
 
       for (let i = list.length - 1; i >= 0; i--) {
         const pt = list[i];
-        if (isPlaying) {
+        if (moving) {
           // Gently accelerate as it gets pulled into the yellow dot
           pt.t += pt.speed * (0.7 + pt.t * 1.15);
         }
@@ -152,7 +155,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
       }
 
       // 4. Start line tiny anchor spark when playing
-      if (isPlaying && p > 0.01) {
+      if (phase > 0 && p > 0.01) {
         ctx.beginPath();
         ctx.arc(startX, cy, 2.2, 0, Math.PI * 2);
         ctx.fillStyle = "rgba(157, 123, 255, 0.85)";
@@ -160,7 +163,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
       }
 
       // 5. Glowing yellow/lime cursor dot (the only orb)
-      const pulse = isPlaying ? 1 + Math.sin(phase * 3.5) * 0.08 : 1;
+      const pulse = 1 + Math.sin(phase * 3.5) * 0.08;
       ctx.save();
       ctx.beginPath();
       ctx.arc(cursorX, cy, 5.2 * pulse, 0, Math.PI * 2);
@@ -172,7 +175,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
 
       ctx.restore();
 
-      if (isPlaying) {
+      if (moving) {
         phaseRef.current += 0.03;
         rafId = requestAnimationFrame(draw);
       }
@@ -180,7 +183,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
 
     draw();
     return () => cancelAnimationFrame(rafId);
-  }, [seedKey, isPlaying, progress, accent]);
+  }, [seedKey, isPlaying, progress, accent, reducedMotion]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.stopPropagation();

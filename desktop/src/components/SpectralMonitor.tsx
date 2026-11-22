@@ -2,9 +2,13 @@ import React, { useEffect, useRef } from "react";
 import { ArrowLeft, Play, Pause, SkipBack, SkipForward, BookmarkPlus, Repeat } from "lucide-react";
 import { LyricLine, Track, formatMs } from "../types";
 import { RIDGELINE_BINS, ridgelineBin, type RidgelineHistory } from "../ridgelineHistory";
+import type { Appearance } from "./AppearanceSettings";
+import { PlayerArtwork } from "./PlayerArtwork";
+import { LyricsPanel } from "./LyricsPanel";
 
 interface Props {
   track: Track;
+  cover: Appearance["cover"];
   isPlaying: boolean;
   positionMs: number;
   durationMs: number;
@@ -23,6 +27,7 @@ const BAND_LABELS = ["SUB", "BASS", "MID", "HIGH-M", "TREBLE"];
 
 export const SpectralMonitor: React.FC<Props> = ({
   track,
+  cover,
   isPlaying,
   positionMs,
   durationMs,
@@ -191,15 +196,8 @@ export const SpectralMonitor: React.FC<Props> = ({
         <div className="flex-[1.35] neu-raised rounded-3xl p-6 flex flex-col justify-between min-h-0">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-16 h-16 neu-pressed rounded-2xl p-1.5 shrink-0 overflow-hidden">
-                {track.cover_url && (
-                  <img
-                    src={track.cover_url}
-                    referrerPolicy="no-referrer"
-                    alt=""
-                    className="w-full h-full object-cover rounded-xl"
-                  />
-                )}
+              <div className="w-20 h-20 rounded-2xl shrink-0">
+                <PlayerArtwork track={track} cover={cover} progress={progress} />
               </div>
               <div className="min-w-0">
                 <h2 className="text-xl font-extrabold truncate">{track.title}</h2>
@@ -243,7 +241,8 @@ export const SpectralMonitor: React.FC<Props> = ({
               </button>
               <button
                 onClick={onTogglePlay}
-                className="w-12 h-12 rounded-full bg-charcoal text-limeSignal flex items-center justify-center shadow-md"
+                aria-label={isPlaying ? "暂停" : "播放"}
+                className="fn-play-control w-12 h-12 rounded-full bg-charcoal text-limeSignal flex items-center justify-center shadow-md"
               >
                 {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
               </button>
@@ -276,44 +275,7 @@ export const SpectralMonitor: React.FC<Props> = ({
           <div className="flex items-center justify-between mb-3">
             <span className="font-mono text-xs text-neutral-500">实时滚动歌词 · SYNCHRONIZED LYRICS</span>
           </div>
-          <div className="flex-1 neu-pressed dot-matrix fn-lyrics rounded-2xl p-5 overflow-y-auto space-y-3">
-            {lyrics.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-sm text-neutral-400">
-                暂无同步歌词
-              </div>
-            ) : (
-              lyrics.map((line, i) => {
-                const active = i === activeLyricIdx;
-                return (
-                  <div
-                    key={`${line.time_ms}-${i}`}
-                    onClick={() => onSeek(line.time_ms)}
-                    className={`group flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl cursor-pointer transition ${
-                      active ? "bg-raised/90 shadow-sm" : "hover:bg-raised/40"
-                    }`}
-                  >
-                    <p
-                      className={`leading-relaxed ${
-                        active ? "text-base font-bold text-charcoal" : "text-sm text-neutral-400"
-                      }`}
-                    >
-                      {active && <span className="text-lime-600 mr-1.5">▸</span>}
-                      {line.text}
-                    </p>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSliceLyric(line.text, line.time_ms);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 shrink-0 bg-charcoal text-white text-[11px] px-2.5 py-1 rounded-full transition"
-                    >
-                      切片记入日记
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
+          <LyricsPanel lyrics={lyrics} activeIndex={activeLyricIdx} isPlaying={isPlaying} onSeek={onSeek} onSlice={onSliceLyric} />
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { Maximize2, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, X } from "lucide-react";
 import { Track, formatMs } from "../types";
 import { PlayerProgress, Appearance } from "./AppearanceSettings";
+import { PlayerArtwork } from "./PlayerArtwork";
 
 interface QueueProps {
   queue: Track[];
@@ -51,9 +52,13 @@ interface CompactProps {
 export function CompactPlayer(props: CompactProps) {
   const ModeIcon = props.mode === "SINGLE" ? Repeat1 : props.mode === "SHUFFLE" ? Shuffle : Repeat;
   const modeLabel = props.mode === "SINGLE" ? "单曲循环" : props.mode === "SHUFFLE" ? "随机播放" : "列表循环";
+  const progress = props.duration ? props.position / props.duration : 0;
   return (
     <section className="h-full flex flex-col gap-2 min-h-0">
       <header className="flex gap-2 items-center">
+        <div className="fn-artwork-small w-10 h-10 rounded-lg shrink-0">
+          <PlayerArtwork track={props.track} cover={props.appearance.cover} progress={progress} />
+        </div>
         <div className="min-w-0 flex-1">
           <h1 className="font-bold text-sm truncate">{props.track?.title ?? "等待播放"}</h1>
           {props.track && <p className="text-xs text-neutral-500 truncate">{props.track.artist}</p>}
@@ -66,7 +71,7 @@ export function CompactPlayer(props: CompactProps) {
         <span className="text-xs font-mono relative">{formatMs(props.position)}</span>
         <div className="flex-1 relative min-w-0">
           <PlayerProgress appearance={props.appearance} seedKey={props.track?.id ?? "idle"}
-            progress={props.duration ? props.position / props.duration : 0} isPlaying={props.isPlaying}
+            progress={progress} isPlaying={props.isPlaying}
             onSeek={(part) => props.onSeek(part * props.duration)} />
         </div>
         <span className="text-xs font-mono relative">{formatMs(props.duration)}</span>
@@ -74,7 +79,7 @@ export function CompactPlayer(props: CompactProps) {
       <div className="flex items-center justify-center gap-3">
         <button className="fn-icon" title={modeLabel} aria-label={modeLabel} onClick={props.onMode}><ModeIcon size={16} /></button>
         <button className="fn-icon" aria-label="上一首" onClick={props.onPrevious}><SkipBack size={17} /></button>
-        <button className="fn-icon bg-limeSignal text-charcoal" aria-label={props.isPlaying ? "暂停" : "播放"}
+        <button className="fn-icon fn-play-control bg-limeSignal text-charcoal" aria-label={props.isPlaying ? "暂停" : "播放"}
           onClick={props.onToggle}>{props.isPlaying ? <Pause size={17} /> : <Play size={17} />}</button>
         <button className="fn-icon" aria-label="下一首" onClick={props.onNext}><SkipForward size={17} /></button>
         <button className="fn-button" aria-label="快进 15 秒" onClick={() => props.onSeek(props.position + 15000)}>+15s</button>

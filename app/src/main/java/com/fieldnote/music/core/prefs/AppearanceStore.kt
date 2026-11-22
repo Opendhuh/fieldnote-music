@@ -5,14 +5,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class ThemePreset(val label: String, val tag: String) {
-    COOL_GRAY("冷灰仪表", "COOL GRAY"),
-    DARK_NEU("暗夜控制台", "DARK NEU"),
-    WARM_PAPER("暖纸手账", "WARM PAPER"),
-    INDUSTRIAL_ORANGE("工业灰橙", "HERMES GRAY"),
-    GLACIER_ICE("冰川白", "GLACIER ICE"),
-    DEEP_OBSERVATORY("深海星空", "OBSERVATORY"),
-    ALPINE_RIVER("翡翠溪流", "ALPINE RIVER")
+enum class ThemePreset(
+    val label: String,
+    val tag: String,
+    val previewBgHex: Long,
+    val previewAccentHex: Long
+) {
+    COOL_GRAY(label = "冷灰仪表", tag = "COOL GRAY", previewBgHex = 0xFFE6EAEF, previewAccentHex = 0xFF1E2229),
+    DARK_NEU(label = "暗夜控制台", tag = "DARK NEU", previewBgHex = 0xFF1C1F26, previewAccentHex = 0xFF3A4150),
+    WARM_PAPER(label = "暖纸手账", tag = "WARM PAPER", previewBgHex = 0xFFF4EFE6, previewAccentHex = 0xFF8C7A6B),
+    INDUSTRIAL_ORANGE(label = "工业灰橙", tag = "HERMES GRAY", previewBgHex = 0xFFD5D7DB, previewAccentHex = 0xFFFC8416),
+    GLACIER_ICE(label = "冰川白", tag = "GLACIER ICE", previewBgHex = 0xFFF2F7FA, previewAccentHex = 0xFF00C8E0),
+    DEEP_OBSERVATORY(label = "深海星空", tag = "OBSERVATORY", previewBgHex = 0xFF101B2D, previewAccentHex = 0xFF2D6CDF),
+    ALPINE_RIVER(label = "翡翠溪流", tag = "ALPINE RIVER", previewBgHex = 0xFFE4F0EC, previewAccentHex = 0xFF4DF0B2)
 }
 
 enum class AccentPreset(val label: String, val hex: Long) {
