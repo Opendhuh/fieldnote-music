@@ -53,6 +53,7 @@ import { AppearanceSettings, PlayerProgress, appearanceStyle, readAppearance } f
 import { CompactPlayer, QueueView } from "./components/QueueView";
 import { PlayerArtwork } from "./components/PlayerArtwork";
 import { LyricsPanel } from "./components/LyricsPanel";
+import { useWallpaper } from "./useWallpaper";
 
 type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS" | "APPEARANCE";
 type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
@@ -127,6 +128,7 @@ export default function App() {
   const [mini, setMini] = useState(false);
   const [windowChanging, setWindowChanging] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
+  const wallpaper = useWallpaper();
 
   const [favorites, setFavorites] = useState<Track[]>(() => {
     try { return JSON.parse(localStorage.getItem("fn_favorites") || "[]"); } catch { return []; }
@@ -275,7 +277,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || playlistDialog) return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "SUMMARY" || playlistDialog) return;
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
@@ -700,7 +702,13 @@ export default function App() {
   return (
     <div className={"fn-app relative h-screen w-screen bg-canvas flex flex-col gap-3.5 overflow-hidden " + (mini ? "p-3" : "p-4")}
       data-theme={appearance.theme} data-frame={appearance.frame} data-lyrics={appearance.lyrics} data-playing={isPlaying}
+      data-wallpaper={Boolean(wallpaper.url)}
       style={appearanceStyle(appearance)}>
+      {wallpaper.url && (
+        <div className="fn-wallpaper" aria-hidden="true">
+          <img src={wallpaper.url} alt="" />
+        </div>
+      )}
       <audio
         ref={audioRef}
         crossOrigin="anonymous"
@@ -734,6 +742,7 @@ export default function App() {
       {mini ? (
         <CompactPlayer track={currentTrack} isPlaying={isPlaying} position={positionMs} duration={durationMs}
           mode={playMode} appearance={appearance} expanded={panel === "queue"} windowChanging={windowChanging}
+          currentLyric={lyrics[activeLyricIdx]?.text} nextLyric={lyrics[activeLyricIdx + 1]?.text}
           error={playbackError} queue={queueView} onExpand={() => setPanel((value) => value === "queue" ? "lyrics" : "queue")}
           onRestore={() => void changeMini(false)} onPrevious={playPrev} onToggle={togglePlay} onNext={playNext}
           onMode={cyclePlayMode} onSeek={seekTo} />
@@ -874,7 +883,7 @@ export default function App() {
             )}
 
             {tab === "APPEARANCE" && (
-              <AppearanceSettings value={appearance} onChange={setAppearance} track={currentTrack} isPlaying={isPlaying}
+              <AppearanceSettings value={appearance} onChange={setAppearance} wallpaper={wallpaper} track={currentTrack} isPlaying={isPlaying}
                 playbackProgress={playbackProgress} lyrics={lyrics} activeLyricIndex={activeLyricIdx}
                 onSeek={seekTo} durationMs={durationMs} />
             )}

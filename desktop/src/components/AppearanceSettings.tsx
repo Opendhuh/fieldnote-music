@@ -1,9 +1,11 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ChevronDown, ImagePlus } from "lucide-react";
 import { RidgelineProgress } from "./RidgelineProgress";
 import { OscilloscopeProgress } from "./OscilloscopeProgress";
 import { PlayerArtwork } from "./PlayerArtwork";
 import { LyricsPanel } from "./LyricsPanel";
 import type { LyricLine, Track } from "../types";
+import type { Wallpaper } from "../useWallpaper";
 
 const themes = {
   cool: "冷灰仪表",
@@ -13,6 +15,15 @@ const themes = {
   glacier: "冰川白",
   deep: "深海星空",
   alpine: "翡翠溪流",
+};
+const themeSwatches: Record<keyof typeof themes, [string, string]> = {
+  cool: ["#E6EAEF", "#1E2229"],
+  night: ["#1C1F26", "#3A4150"],
+  paper: ["#F4EFE6", "#8C7A6B"],
+  orange: ["#D5D7DB", "#FC8416"],
+  glacier: ["#F2F7FA", "#00C8E0"],
+  deep: ["#101B2D", "#2D6CDF"],
+  alpine: ["#E4F0EC", "#4DF0B2"],
 };
 const accents = {
   lime: "酸橙绿",
@@ -43,24 +54,36 @@ export interface Appearance {
   lyrics: keyof typeof lyrics;
   cover: keyof typeof covers;
   autoFallback: boolean;
+  wallpaperBlur: number;
+  wallpaperDim: number;
 }
 
 export const defaultAppearance: Appearance = {
   theme: "cool", accent: "lime", frame: "normal", progress: "aurora",
-  lyrics: "dots", cover: "square", autoFallback: true,
+  lyrics: "dots", cover: "square", autoFallback: true, wallpaperBlur: 16, wallpaperDim: 0.45,
 };
+
+type VisualSettings = Pick<Appearance, keyof typeof options>;
+const visualFields = Object.keys(options) as Array<keyof VisualSettings>;
+const presets: { name: string; settings: VisualSettings }[] = [
+  { name: "冰川实验室", settings: { theme: "glacier", accent: "glacier", frame: "ice", progress: "caliper", lyrics: "terrain", cover: "cd" } },
+  { name: "深空天文台", settings: { theme: "deep", accent: "cyan", frame: "titanium", progress: "stars", lyrics: "stars", cover: "paper" } },
+  { name: "复古示波器", settings: { theme: "alpine", accent: "mint", frame: "black", progress: "oscilloscope", lyrics: "scan", cover: "cassette" } },
+];
 
 export function readAppearance(): Appearance {
   try {
     const saved = JSON.parse(localStorage.getItem("fn_appearance") ?? "{}");
     const state = { ...defaultAppearance };
-    for (const field of Object.keys(options) as Array<keyof typeof options>) {
+    for (const field of visualFields) {
       const value = saved?.[field];
       if (typeof value === "string" && Object.prototype.hasOwnProperty.call(options[field], value)) {
         Object.assign(state, { [field]: value });
       }
     }
     if (typeof saved?.autoFallback === "boolean") state.autoFallback = saved.autoFallback;
+    if (Number.isFinite(saved?.wallpaperBlur)) state.wallpaperBlur = Math.max(0, Math.min(30, saved.wallpaperBlur));
+    if (Number.isFinite(saved?.wallpaperDim)) state.wallpaperDim = Math.max(0.15, Math.min(0.85, saved.wallpaperDim));
     return state;
   } catch {
     return defaultAppearance;
@@ -68,12 +91,17 @@ export function readAppearance(): Appearance {
 }
 
 export function appearanceStyle(appearance: Appearance): CSSProperties {
-  return { "--fn-accent": accentColors[appearance.accent] } as CSSProperties;
+  return {
+    "--fn-accent": accentColors[appearance.accent],
+    "--fn-wallpaper-blur": appearance.wallpaperBlur + "px",
+    "--fn-wallpaper-dim": appearance.wallpaperDim,
+  } as CSSProperties;
 }
 
 interface SettingsProps {
   value: Appearance;
   onChange: (next: Appearance) => void;
+  wallpaper: Wallpaper;
   track: Track | null;
   isPlaying: boolean;
   playbackProgress: number;
@@ -83,51 +111,153 @@ interface SettingsProps {
   durationMs: number;
 }
 
-export function AppearanceSettings({ value, onChange, track, isPlaying, playbackProgress, lyrics, activeLyricIndex, onSeek, durationMs }: SettingsProps) {
+function SettingGroup({ title, summary, initialOpen, children }: {
+  title: string;
+  summary: string;
+  initialOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details name="appearance-settings" open={initialOpen} className="fn-appearance-group neu-pressed rounded-2xl">
+      <summary>
+        <span>{title}</span>
+        <span className="fn-appearance-summary text-neutral-500">{summary}</span>
+        <ChevronDown className="fn-appearance-chevron" size={15} aria-hidden="true" />
+      </summary>
+      <div className="fn-appearance-group-body">{children}</div>
+    </details>
+  );
+}
+
+function Swatch({ colors }: { colors: [string, string] }) {
+  return (
+    <span className="fn-appearance-swatch" aria-hidden="true" style={{ backgroundColor: colors[0] }}>
+      <span style={{ backgroundColor: colors[1] }} />
+    </span>
+  );
+}
+
+export function AppearanceSettings({ value, onChange, wallpaper, track, isPlaying, playbackProgress, lyrics, activeLyricIndex, onSeek, durationMs }: SettingsProps) {
   const [previewLyrics, setPreviewLyrics] = useState(false);
   const [sampleProgress, setSampleProgress] = useState(0.68);
+  const fileInput = useRef<HTMLInputElement>(null);
   const progress = track ? playbackProgress : sampleProgress;
+  const activePreset = presets.find(({ settings }) => visualFields.every((field) => value[field] === settings[field]));
+
+  function renderSelect(field: "frame" | "progress" | "lyrics" | "cover") {
+    return (
+      <label className="space-y-1 text-xs font-medium">
+        <span className="block">{labels[field]}</span>
+        <select className="fn-input w-full" value={value[field]}
+          onChange={(event) => onChange({ ...value, [field]: event.target.value })}>
+          {Object.entries(options[field]).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+    );
+  }
+
   return (
     <section className="neu-raised rounded-3xl p-5 space-y-4 overflow-y-auto">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold">外观与播放设置</h2>
-        <button className="fn-button" onClick={() => onChange(defaultAppearance)}>恢复默认</button>
+        <button className="fn-button" onClick={() => onChange({
+          ...defaultAppearance, autoFallback: value.autoFallback, wallpaperBlur: value.wallpaperBlur, wallpaperDim: value.wallpaperDim,
+        })}>恢复默认样式</button>
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        {(Object.keys(options) as Array<keyof typeof options>).map((field) => (
-          <label key={field} className="space-y-1 text-xs font-medium">
-            <span className="block">{labels[field]}</span>
-            <select className="fn-input w-full" value={value[field]}
-              onChange={(event) => onChange({ ...value, [field]: event.target.value })}>
-              {Object.entries(options[field]).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
+      <div className="fn-appearance-layout">
+        <div className="flex flex-col gap-2.5 min-w-0">
+          <SettingGroup title="出厂套装" summary={activePreset?.name ?? "自定义"} initialOpen>
+            <div className="fn-appearance-choices">
+              {presets.map((preset) => (
+                <button type="button" className="fn-appearance-choice" key={preset.name}
+                  aria-pressed={preset === activePreset} onClick={() => onChange({ ...value, ...preset.settings })}>
+                  <Swatch colors={[themeSwatches[preset.settings.theme][0], accentColors[preset.settings.accent]]} />
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+          </SettingGroup>
+          <SettingGroup title="主题与强调色" summary={themes[value.theme] + " · " + accents[value.accent]}>
+            <div className="fn-appearance-choices" aria-label="底板主题" role="group">
+              {(Object.keys(themes) as Appearance["theme"][]).map((theme) => (
+                <button type="button" className="fn-appearance-choice" key={theme} aria-pressed={theme === value.theme}
+                  onClick={() => onChange({ ...value, theme })}>
+                  <Swatch colors={themeSwatches[theme]} />{themes[theme]}
+                </button>
+              ))}
+            </div>
+            <label className="mt-3 block space-y-1 text-xs font-medium">
+              <span className="block">{labels.accent}</span>
+              <select className="fn-input w-full" value={value.accent}
+                onChange={(event) => onChange({ ...value, accent: event.target.value as Appearance["accent"] })}>
+                {Object.entries(accents).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+          </SettingGroup>
+          <SettingGroup title="边框与封面" summary={frames[value.frame] + " · " + covers[value.cover]}>
+            <div className="grid grid-cols-2 gap-3">{renderSelect("frame")}{renderSelect("cover")}</div>
+          </SettingGroup>
+          <SettingGroup title="进度条与歌词" summary={options.progress[value.progress] + " · " + options.lyrics[value.lyrics]}>
+            <div className="grid grid-cols-2 gap-3">{renderSelect("progress")}{renderSelect("lyrics")}</div>
+          </SettingGroup>
+          <SettingGroup title="全局背景图" summary={wallpaper.url ? "已启用" : "默认底板"}>
+            <div className="flex flex-wrap items-center gap-2">
+              <input ref={fileInput} type="file" hidden accept="image/jpeg,image/png,image/webp" aria-label="选择背景图片"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void wallpaper.change(file);
+                }} />
+              {wallpaper.url && <img src={wallpaper.url} alt="" className="h-9 w-12 rounded-md object-cover" />}
+              <button type="button" className="fn-button" disabled={wallpaper.busy} onClick={() => fileInput.current?.click()}>
+                <ImagePlus size={14} />{wallpaper.url ? "更换图片" : "选择图片"}
+              </button>
+              {wallpaper.url && (
+                <button type="button" className="fn-button" disabled={wallpaper.busy} onClick={() => void wallpaper.change(null)}>恢复默认背景</button>
+              )}
+            </div>
+            {wallpaper.error && <p role="alert" className="mt-2 text-xs text-coralSignal">{wallpaper.error}</p>}
+            {wallpaper.url && (
+              <div className="mt-3 grid gap-3">
+                <label className="grid gap-1 text-xs">
+                  <span className="flex justify-between">模糊度 <span>{value.wallpaperBlur} px</span></span>
+                  <input type="range" min={0} max={30} step={1} value={value.wallpaperBlur} aria-label="模糊度"
+                    onChange={(event) => onChange({ ...value, wallpaperBlur: event.target.valueAsNumber })} />
+                </label>
+                <label className="grid gap-1 text-xs">
+                  <span className="flex justify-between">雾面遮罩 <span>{Math.round(value.wallpaperDim * 100)}%</span></span>
+                  <input type="range" min={0.15} max={0.85} step={0.01} value={value.wallpaperDim} aria-label="雾面遮罩"
+                    onChange={(event) => onChange({ ...value, wallpaperDim: event.target.valueAsNumber })} />
+                </label>
+              </div>
+            )}
+          </SettingGroup>
+          <label className="flex items-center gap-2 px-1 pt-2 text-xs">
+            <input type="checkbox" className="accent-[var(--fn-accent)]" checked={value.autoFallback}
+              onChange={(event) => onChange({ ...value, autoFallback: event.target.checked })} />
+            网易云或 QQ 音乐无法播放时尝试 B 站同名音源
           </label>
-        ))}
+        </div>
+        <div className="fn-appearance-preview neu-pressed rounded-2xl p-4 flex flex-col gap-2 min-w-0">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold">实时预览</h3>
+            <button type="button" className="fn-button" aria-pressed={previewLyrics} onClick={() => setPreviewLyrics((show) => !show)}>
+              {previewLyrics ? "显示封面" : "显示歌词"}
+            </button>
+          </div>
+          <div className="fn-preview-view">
+            {previewLyrics ? (
+              <LyricsPanel lyrics={lyrics} activeIndex={activeLyricIndex} isPlaying={isPlaying} onSeek={onSeek} />
+            ) : (
+              <PlayerArtwork track={track} cover={value.cover} progress={progress} />
+            )}
+          </div>
+          <div className="aurora-bar rounded-xl px-3">
+            <PlayerProgress appearance={value} seedKey={track?.id ?? "preview"} progress={progress} isPlaying={isPlaying}
+              onSeek={(next) => track ? onSeek(next * durationMs) : setSampleProgress(next)} />
+          </div>
+        </div>
       </div>
-      <div className="fn-appearance-preview neu-pressed rounded-2xl p-4 flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold">实时预览</h3>
-          <button type="button" className="fn-button" aria-pressed={previewLyrics} onClick={() => setPreviewLyrics((show) => !show)}>
-            {previewLyrics ? "显示封面" : "显示歌词"}
-          </button>
-        </div>
-        <div className="fn-preview-view">
-          {previewLyrics ? (
-            <LyricsPanel lyrics={lyrics} activeIndex={activeLyricIndex} isPlaying={isPlaying} onSeek={onSeek} />
-          ) : (
-            <PlayerArtwork track={track} cover={value.cover} progress={progress} />
-          )}
-        </div>
-        <div className="aurora-bar rounded-xl px-3">
-          <PlayerProgress appearance={value} seedKey={track?.id ?? "preview"} progress={progress} isPlaying={isPlaying}
-            onSeek={(next) => track ? onSeek(next * durationMs) : setSampleProgress(next)} />
-        </div>
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" className="accent-[var(--fn-accent)]" checked={value.autoFallback}
-          onChange={(event) => onChange({ ...value, autoFallback: event.target.checked })} />
-        网易云或 QQ 音乐无法播放时尝试 B 站同名音源
-      </label>
     </section>
   );
 }
