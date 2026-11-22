@@ -1,23 +1,24 @@
 import React, { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PlayHistoryItem, DiaryEntry, Track, todayKey } from "../types";
 
 interface Props {
   history: PlayHistoryItem[];
   diaries: DiaryEntry[];
   onPlayTrack: (track: Track) => void;
-  onJumpToDiary: () => void;
+  onJumpToDiary: (date: string, entry?: DiaryEntry) => void;
 }
 
 export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, onJumpToDiary }) => {
   const [selectedDay, setSelectedDay] = useState<string>(todayKey());
 
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
+  const [monthDate, setMonthDate] = useState(() => new Date());
+  const year = monthDate.getFullYear();
+  const month = monthDate.getMonth() + 1;
   const daysInMonth = new Date(year, month, 0).getDate();
 
   const dailyMap = useMemo(() => {
-    const map: Record<string, PlayHistoryItem[]> = {};
+    const map: Record<string, PlayHistoryItem[]> = Object.create(null);
     history.forEach((h) => {
       if (!map[h.date_key]) map[h.date_key] = [];
       map[h.date_key].push(h);
@@ -33,6 +34,11 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
 
   const selectedItems = dailyMap[selectedDay] || [];
   const selectedDiaries = diaries.filter((d) => d.date_key === selectedDay);
+  const shiftMonth = (delta: number) => {
+    const next = new Date(year, month - 1 + delta, 1);
+    setMonthDate(next);
+    setSelectedDay(todayKey(next));
+  };
 
   return (
     <div className="flex-1 flex gap-4 min-h-0">
@@ -45,23 +51,19 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
               {year}年{month}月 · 累计听歌 {history.length} 首
             </p>
           </div>
-          <button
-            onClick={onJumpToDiary}
-            className="bg-charcoal text-white text-xs font-medium px-4 py-2 rounded-full"
-          >
-            + 写日记
-          </button>
+          <div className="flex items-center gap-1">
+            <button className="fn-icon" aria-label="上个月" onClick={() => shiftMonth(-1)}><ChevronLeft size={16} /></button>
+            <button className="fn-icon" aria-label="下个月" onClick={() => shiftMonth(1)}><ChevronRight size={16} /></button>
+            <button className="fn-button bg-charcoal text-white" onClick={() => onJumpToDiary(selectedDay)}>写日记</button>
+          </div>
         </div>
 
         <div className="flex-1 flex gap-6 my-5 min-h-0">
           {/* Left Stats */}
-          <div className="w-44 flex flex-col justify-between shrink-0">
+          <div className="w-24 xl:w-40 flex flex-col justify-between shrink-0">
             <div>
-              <p className="text-xs text-neutral-500">本月听歌</p>
+              <p className="text-xs text-neutral-500">当月播放</p>
               <p className="text-5xl font-extrabold font-mono tabular-nums mt-1">{monthItems.length}</p>
-              <span className="inline-block mt-2 bg-limeSignal text-charcoal font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                ● ACTIVE
-              </span>
             </div>
             <div className="space-y-2.5 text-xs border-t border-neutral-300/60 pt-3">
               <div className="flex justify-between">
@@ -69,7 +71,7 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
                 <span className="font-mono font-bold">{selectedItems.length} 首</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-neutral-500">本月日记</span>
+                <span className="text-neutral-500">当月日记</span>
                 <span className="font-mono font-bold">
                   {diaries.filter((d) => d.date_key.startsWith(monthPrefix)).length} 篇
                 </span>
@@ -79,7 +81,7 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
 
           {/* Right Vertical Dot-Matrix */}
           <div className="flex-1 neu-pressed dot-matrix rounded-2xl p-4 flex flex-col justify-end overflow-x-auto">
-            <div className="flex items-end justify-between gap-1 h-48">
+            <div className="flex items-end justify-between gap-1 h-48 min-w-[310px]">
               {Array.from({ length: daysInMonth }, (_, i) => {
                 const day = i + 1;
                 const key = `${monthPrefix}${String(day).padStart(2, "0")}`;
@@ -92,11 +94,12 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
                     key={key}
                     onClick={() => setSelectedDay(key)}
                     title={`${key}: ${count} 首`}
+                    aria-pressed={isSelected}
                     className="flex flex-col items-center justify-end gap-1 h-full flex-1 group"
                   >
                     <div className="flex flex-col-reverse items-center gap-1">
                       {dots === 0 ? (
-                        <span className="w-2 h-2 rounded-full border border-neutral-400/50" />
+                        <span className={"w-2 h-2 rounded-full border " + (hasDiary ? "bg-coralSignal border-coralSignal" : "border-neutral-400/50")} />
                       ) : (
                         Array.from({ length: dots }, (_, dIdx) => (
                           <span
@@ -133,9 +136,6 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
             已选中 <strong className="font-mono text-charcoal">{selectedDay}</strong> · 当日共计{" "}
             <strong>{selectedItems.length}</strong> 次播放记录
           </span>
-          <button onClick={onJumpToDiary} className="bg-charcoal text-white px-3.5 py-1.5 rounded-full">
-            读日记 →
-          </button>
         </div>
       </div>
 
@@ -163,19 +163,21 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
             ))
           )}
         </div>
-        <div className="border-t border-neutral-300/60 pt-3">
+        <div className="border-t border-neutral-300/60 pt-3 max-h-44 overflow-y-auto">
           <p className="text-xs font-bold mb-2">当日音乐日记摘要</p>
           {selectedDiaries.length === 0 ? (
             <p className="text-xs text-neutral-400">这天还没有写下随笔</p>
           ) : (
-            <div className="neu-pressed rounded-xl p-3 text-xs space-y-1">
-              {selectedDiaries[0].slice_lyric && (
-                <p className="font-mono text-[11px] text-neutral-500">
-                  “{selectedDiaries[0].slice_lyric}”
-                </p>
-              )}
-              <p className="text-neutral-700 line-clamp-3">{selectedDiaries[0].content}</p>
-            </div>
+            <ul className="space-y-2">
+              {selectedDiaries.map((entry) => (
+                <li key={entry.id}>
+                  <button className="neu-pressed text-left w-full rounded-xl p-3 text-xs space-y-1" onClick={() => onJumpToDiary(selectedDay, entry)}>
+                    <p className="text-neutral-700 line-clamp-2">{entry.content}</p>
+                    <span className="text-neutral-500">查看与编辑</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>

@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
-  Search,
   Play,
   Pause,
   SkipBack,
@@ -26,23 +26,62 @@ import {
   Repeat1,
   Shuffle,
   RefreshCw,
+  ListMusic,
+  FolderOpen,
+  Plus,
+  PictureInPicture2,
 } from "lucide-react";
 import {
   DiaryEntry,
+  ImportedPlaylist,
   LogEntry,
   LyricLine,
   PlayHistoryItem,
+  Playlist,
+  OnlineSource,
   ResolvedStream,
   Track,
   formatMs,
   todayKey,
 } from "./types";
-import { RidgelineProgress } from "./components/RidgelineProgress";
 import { SpectralMonitor } from "./components/SpectralMonitor";
+import { createRidgelineHistory, recordRidgelinePeaks, ridgelineBin, type RidgelineHistory } from "./ridgelineHistory";
 import { CalendarView } from "./components/CalendarView";
 import { DiaryView } from "./components/DiaryView";
+import { LibraryView, PlaylistDialog, BiliFolder, SourceFilter } from "./components/LibraryView";
+import { AppearanceSettings, PlayerProgress, appearanceStyle, readAppearance } from "./components/AppearanceSettings";
+import { CompactPlayer, QueueView } from "./components/QueueView";
 
-type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS";
+type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS" | "APPEARANCE";
+type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
+
+interface ScanResult { tracks: Track[]; added: number; skipped: number }
+
+function loadPlaylists(): Playlist[] {
+  try {
+    return JSON.parse(localStorage.getItem("fn_playlists") || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function isTrack(value: unknown): value is Track {
+  if (!value || typeof value !== "object") return false;
+  const track = value as Partial<Track>;
+  return typeof track.id === "string" && typeof track.source_id === "string"
+    && typeof track.title === "string" && typeof track.artist === "string"
+    && typeof track.cover_url === "string" && typeof track.quality_tag === "string"
+    && typeof track.duration_ms === "number" && ["LOCAL", "BILI", "QQ", "NCM"].some((source) => source === track.source);
+}
+
+function downloadText(filename: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 interface UpdateInfo {
   current_version: string;
   latest_version: string;
@@ -55,12 +94,21 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("LIBRARY");
   const [monitorOpen, setMonitorOpen] = useState(false);
 
-  const [query, setQuery] = useState("迷星叫");
-  const [sourceFilter, setSourceFilter] = useState<string | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [query, setQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>(null);
+  const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
+  const searchRequest = useRef(0);
+  const [collection, setCollection] = useState("search");
+  const [playlists, setPlaylists] = useState(loadPlaylists);
+  const [playlistDialog, setPlaylistDialog] = useState<"create" | "import" | null>(null);
+  const [localTracks, setLocalTracks] = useState<Track[]>([]);
+  const [libraryNotice, setLibraryNotice] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const scanningRef = useRef(false);
 
   const [queue, setQueue] = useState<Track[]>([]);
+  const [priorityCount, setPriorityCount] = useState(0);
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -68,6 +116,15 @@ export default function App() {
   const [durationMs, setDurationMs] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
+  const [playbackError, setPlaybackError] = useState("");
+  const [loadingTrack, setLoadingTrack] = useState(false);
+  const playRequest = useRef(0);
+  const pendingSeek = useRef(0);
+  const audioHasSource = useRef(false);
+  const [panel, setPanel] = useState<"lyrics" | "queue">("lyrics");
+  const [mini, setMini] = useState(false);
+  const [windowChanging, setWindowChanging] = useState(false);
+  const [appearance, setAppearance] = useState(readAppearance);
 
   const [favorites, setFavorites] = useState<Track[]>(() => {
     try { return JSON.parse(localStorage.getItem("fn_favorites") || "[]"); } catch { return []; }
@@ -79,13 +136,19 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem("fn_diaries") || "[]"); } catch { return []; }
   });
   const [draftSlice, setDraftSlice] = useState<{ track?: Track; ms?: number; lyric?: string } | null>(null);
+  const [diaryDate, setDiaryDate] = useState(todayKey);
+  const [editingDiary, setEditingDiary] = useState<DiaryEntry | null>(null);
 
   const [authMap, setAuthMap] = useState<Record<string, boolean>>({});
   const [cookieInput, setCookieInput] = useState<Record<string, string>>({});
   const [showManualCookie, setShowManualCookie] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [copiedTip, setCopiedTip] = useState(false);
-  const [playMode, setPlayMode] = useState<'LIST' | 'SINGLE' | 'SHUFFLE'>('LIST');
+  const [playMode, setPlayMode] = useState<PlayMode>(() => {
+    const mode = localStorage.getItem("fn_play_mode");
+    return mode === "SINGLE" || mode === "SHUFFLE" ? mode : "LIST";
+  });
+  const [logLevel, setLogLevel] = useState("ALL");
   const [backupTip, setBackupTip] = useState('');
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -115,7 +178,37 @@ export default function App() {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const [analyserNode, setAnalyserNode] = useState<AnalyserNode | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const ridgelineRef = useRef<RidgelineHistory | null>(null);
+  const ridgeline = (ridgelineRef.current ??= createRidgelineHistory());
+  const ridgelineTrackIdRef = useRef<string | null>(null);
+
+  const currentTrackId = currentTrack?.id ?? null;
+  useLayoutEffect(() => {
+    if (ridgelineTrackIdRef.current === currentTrackId) return;
+    ridgelineTrackIdRef.current = currentTrackId;
+    for (const band of ridgeline) band.fill(0);
+  }, [currentTrackId, ridgeline]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    const analyser = analyserRef.current;
+    if (!isPlaying || !audio || !analyser) return;
+
+    const frequencies = new Uint8Array(analyser.frequencyBinCount);
+    const record = () => {
+      const { currentTime, duration } = audio;
+      if (!audioHasSource.current || audio.paused || audio.ended || audio.seeking
+        || !Number.isFinite(duration) || duration <= 0 || audio.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+
+      analyser.getByteFrequencyData(frequencies);
+      recordRidgelinePeaks(ridgeline, frequencies, ridgelineBin(currentTime / duration));
+    };
+
+    record();
+    const timer = window.setInterval(record, 1000 / 30);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, ridgeline]);
 
   const ensureAudioAnalyser = () => {
     const el = audioRef.current;
@@ -130,7 +223,7 @@ export default function App() {
         src.connect(analyser);
         analyser.connect(ctx.destination);
         audioCtxRef.current = ctx;
-        setAnalyserNode(analyser);
+        analyserRef.current = analyser;
       } catch (e) {
         pushFrontendLog("WARN", "FFT", `初始化频谱分析器失败: ${String(e)}`);
       }
@@ -153,14 +246,34 @@ export default function App() {
     return () => { unlistenPromise.then((fn) => fn()); };
   }, []);
 
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let live = true;
+    invoke<Track[]>("local_tracks").then((rows) => {
+      if (live && !scanningRef.current) setLocalTracks(rows);
+    }).catch((error) => {
+      if (live) setLibraryNotice(String(error));
+    });
+    const unlisten = getCurrentWebview().onDragDropEvent((event) => {
+      if (live && event.payload.type === "drop") void importLocal(event.payload.paths);
+    });
+    return () => {
+      live = false;
+      unlisten.then((stop) => stop()).catch(() => {});
+    };
+  }, []);
+
   useEffect(() => { localStorage.setItem("fn_favorites", JSON.stringify(favorites)); }, [favorites]);
   useEffect(() => { localStorage.setItem("fn_history", JSON.stringify(history)); }, [history]);
   useEffect(() => { localStorage.setItem("fn_diaries", JSON.stringify(diaries)); }, [diaries]);
+  useEffect(() => { localStorage.setItem("fn_playlists", JSON.stringify(playlists)); }, [playlists]);
+  useEffect(() => { localStorage.setItem("fn_play_mode", playMode); }, [playMode]);
+  useEffect(() => { localStorage.setItem("fn_appearance", JSON.stringify(appearance)); }, [appearance]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || playlistDialog) return;
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
@@ -176,9 +289,13 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [currentTrack, durationMs, positionMs, monitorOpen]);
+  });
 
   const errorCount = useMemo(() => logs.filter((l) => l.level === "ERROR").length, [logs]);
+  const visibleLogs = logs.filter((log) => logLevel === "ALL" || log.level === logLevel);
+  const playlist = playlists.find((item) => item.id === collection);
+  const tracks = collection === "search" ? searchResults : collection === "local" ? localTracks
+    : collection === "favorites" ? favorites : playlist?.tracks ?? [];
 
   const activeLyricIdx = useMemo(() => {
     if (!lyrics.length) return -1;
@@ -190,27 +307,100 @@ export default function App() {
     return idx;
   }, [lyrics, positionMs]);
 
-  const handleSearch = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!query.trim()) return;
+  const handleSearch = async (filter = sourceFilter) => {
+    const keyword = query.trim();
+    const request = ++searchRequest.current;
+    setCollection("search");
+    setLibraryNotice("");
+    if (!keyword) {
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
     setSearching(true);
     try {
-      const res = await invoke<Track[]>("search_tracks", {
-        keyword: query.trim(),
-        sourceFilter,
-      });
-      setTracks(res);
-    } catch (err) {
-      pushFrontendLog("ERROR", "SEARCH", String(err));
+      const local = !filter || filter === "LOCAL"
+        ? localTracks.filter((track) => (track.title + " " + track.artist).toLocaleLowerCase().includes(keyword.toLocaleLowerCase()))
+        : [];
+      const online = filter === "LOCAL" ? [] : await invoke<Track[]>("search_tracks", { keyword, sourceFilter: filter });
+      if (request === searchRequest.current) setSearchResults([...local, ...online]);
+    } catch (error) {
+      if (request === searchRequest.current) {
+        setSearchResults([]);
+        setLibraryNotice(String(error));
+      }
+      pushFrontendLog("ERROR", "SEARCH", String(error));
     } finally {
-      setSearching(false);
+      if (request === searchRequest.current) setSearching(false);
     }
   };
 
-  const playFromList = async (list: Track[], idx: number, startMs = 0) => {
+  function openCollection(id: string) {
+    if (id !== collection) {
+      searchRequest.current++;
+      setSearching(false);
+    }
+    setCollection(id);
+    setLibraryNotice("");
+    setTab("LIBRARY");
+  }
+
+  async function importLocal(paths: string[]) {
+    if (!paths.length || scanningRef.current) return;
+    scanningRef.current = true;
+    setScanning(true);
+    searchRequest.current++;
+    setSearching(false);
+    setCollection("local");
+    setTab("LIBRARY");
+    setLibraryNotice("正在读取本地音频…");
+    try {
+      const result = await invoke<ScanResult>("import_local_paths", { paths });
+      setLocalTracks(result.tracks);
+      setLibraryNotice("已添加 " + result.added + " 首 · 跳过 " + result.skipped + " 项");
+    } catch (error) {
+      setLibraryNotice(String(error));
+      pushFrontendLog("ERROR", "LOCAL", String(error));
+    } finally {
+      scanningRef.current = false;
+      setScanning(false);
+    }
+  }
+
+  async function pickLocal(folders: boolean) {
+    try {
+      const paths = await invoke<string[]>("pick_local_paths", { folders });
+      await importLocal(paths);
+    } catch (error) {
+      setLibraryNotice(String(error));
+    }
+  }
+
+  function savePlaylist(name: string, entries: Track[] = []) {
+    const id = crypto.randomUUID();
+    const tracks = Array.from(new Map(entries.map((track) => [track.id, track])).values());
+    setPlaylists((lists) => [...lists, { id, name, tracks }]);
+    setPlaylistDialog(null);
+    openCollection(id);
+  }
+
+  const playFromList = async (list: Track[], idx: number, startMs = 0, priorityRemaining = 0) => {
     const t = list[idx];
     if (!t) return;
+    const request = ++playRequest.current;
+    const audio = audioRef.current;
+    audioHasSource.current = false;
+    setPlaybackError("");
+    setLoadingTrack(true);
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      ensureAudioAnalyser();
+    }
+    setIsPlaying(false);
     setQueue(list);
+    setPriorityCount(priorityRemaining);
     setCurrentIndex(idx);
     setCurrentTrack(t);
     setLyrics([]);
@@ -218,25 +408,26 @@ export default function App() {
     setDurationMs(t.duration_ms);
 
     invoke<LyricLine[]>("fetch_lyrics", { track: t })
-      .then((lrc) => setLyrics(lrc))
+      .then((lrc) => { if (request === playRequest.current) setLyrics(lrc); })
       .catch(() => {});
 
     try {
-      const resolved = await invoke<ResolvedStream>("resolve_track_stream", { track: t });
+      const resolved = await invoke<ResolvedStream>("resolve_track_stream", {
+        track: t, autoFallback: appearance.autoFallback,
+      });
+      if (request !== playRequest.current || !audio) return;
       const updatedTrack = { ...t, quality_tag: resolved.bitrate_tag };
       setCurrentTrack(updatedTrack);
-      if (audioRef.current) {
-        ensureAudioAnalyser();
-        audioRef.current.src = resolved.proxy_url;
-        audioRef.current.volume = volume;
-        if (startMs > 0) audioRef.current.currentTime = startMs / 1000;
-        await audioRef.current.play();
-        setIsPlaying(true);
-      }
+      pendingSeek.current = startMs / 1000;
+      audioHasSource.current = true;
+      audio.src = resolved.proxy_url;
+      audio.volume = volume;
+      await audio.play();
+      if (request !== playRequest.current) return;
       // Record to listening calendar
       setHistory((prev) => [
         {
-          id: `h_${Date.now()}`,
+          id: crypto.randomUUID(),
           track: updatedTrack,
           played_at: Date.now(),
           date_key: todayKey(),
@@ -245,38 +436,87 @@ export default function App() {
         ...prev.slice(0, 999),
       ]);
     } catch (err) {
+      if (request !== playRequest.current) return;
+      audioHasSource.current = false;
       setIsPlaying(false);
+      setPlaybackError(String(err));
       pushFrontendLog("ERROR", "AUDIO", `播放失败 (${t.title}): ${String(err)}`);
+    } finally {
+      if (request === playRequest.current) setLoadingTrack(false);
     }
   };
 
   const togglePlay = () => {
     const a = audioRef.current;
-    if (!a || !currentTrack) return;
+    if (!a || loadingTrack) return;
+    if (!audioHasSource.current) {
+      if (queue.length) void playFromList(queue, Math.max(0, currentIndex), 0,
+        currentIndex < 0 ? Math.max(0, priorityCount - 1) : priorityCount);
+      return;
+    }
     if (a.paused) {
       ensureAudioAnalyser();
-      a.play().then(() => setIsPlaying(true)).catch((e) => pushFrontendLog("ERROR", "AUDIO", String(e)));
+      const request = playRequest.current;
+      a.play().catch((error) => {
+        if (request === playRequest.current) setPlaybackError(String(error));
+      });
     } else {
       a.pause();
-      setIsPlaying(false);
     }
   };
 
   const playNext = () => {
     if (!queue.length) return;
-    if (playMode === "SINGLE") {
-      seekTo(0);
-      audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {});
+    if (priorityCount > 0) {
+      void playFromList(queue, currentIndex + 1, 0, priorityCount - 1);
       return;
     }
     if (playMode === "SHUFFLE" && queue.length > 1) {
-      let next = Math.floor(Math.random() * queue.length);
-      if (next === currentIndex) next = (next + 1) % queue.length;
-      playFromList(queue, next);
+      const next = Math.floor(Math.random() * (queue.length - 1));
+      void playFromList(queue, currentIndex >= 0 && next >= currentIndex ? next + 1 : next);
       return;
     }
-    playFromList(queue, (currentIndex + 1) % queue.length);
+    void playFromList(queue, (currentIndex + 1) % queue.length);
   };
+
+  const trackEnded = () => {
+    const audio = audioRef.current;
+    if (playMode === "SINGLE" && audio && audioHasSource.current) {
+      audio.currentTime = 0;
+      audio.play().catch((error) => setPlaybackError(String(error)));
+    } else {
+      playNext();
+    }
+  };
+
+  function queueNext(track: Track) {
+    setQueue((items) => {
+      const next = [...items];
+      next.splice(currentIndex + 1, 0, track);
+      return next;
+    });
+    setPriorityCount((count) => count + 1);
+    setPanel("queue");
+  }
+
+  function removeQueued(index: number) {
+    if (index === currentIndex) return;
+    setQueue((items) => items.filter((_, i) => i !== index));
+    if (index < currentIndex) setCurrentIndex((i) => i - 1);
+    if (index > currentIndex && index <= currentIndex + priorityCount) setPriorityCount((count) => count - 1);
+  }
+
+  async function changeMini(enabled: boolean) {
+    setWindowChanging(true);
+    try {
+      await invoke("set_mini_player", { enabled });
+      setMini(enabled);
+    } catch (error) {
+      setPlaybackError("窗口切换失败：" + String(error));
+    } finally {
+      setWindowChanging(false);
+    }
+  }
 
   const cyclePlayMode = () => {
     setPlayMode((m) => (m === "LIST" ? "SINGLE" : m === "SINGLE" ? "SHUFFLE" : "LIST"));
@@ -289,14 +529,9 @@ export default function App() {
       favorites,
       history,
       diaries,
+      playlists,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `fieldnote-backup-${todayKey()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadText(`fieldnote-backup-${todayKey()}.json`, JSON.stringify(payload, null, 2), "application/json");
     pushFrontendLog("INFO", "BACKUP", `已导出数据备份 (${favorites.length}收藏 / ${history.length}记录 / ${diaries.length}日记)`);
     setBackupTip("已导出 JSON 备份");
     setTimeout(() => setBackupTip(""), 2200);
@@ -309,30 +544,60 @@ export default function App() {
     reader.onload = () => {
       try {
         const data = JSON.parse(String(reader.result || "{}"));
+        const lists: Array<[string, (entry: unknown) => boolean]> = [
+          ["favorites", isTrack],
+          ["history", (value) => {
+            const entry = value as Partial<PlayHistoryItem> | null;
+            return Boolean(entry && typeof entry.id === "string" && isTrack(entry.track)
+              && typeof entry.date_key === "string" && typeof entry.played_at === "number" && typeof entry.hour === "number");
+          }],
+          ["diaries", (value) => {
+            const entry = value as Partial<DiaryEntry> | null;
+            return Boolean(entry && typeof entry.id === "string" && typeof entry.date_key === "string"
+              && typeof entry.created_at === "number" && typeof entry.mood === "string"
+              && typeof entry.content === "string" && (entry.track === undefined || isTrack(entry.track)));
+          }],
+          ["playlists", (value) => {
+            const entry = value as Partial<Playlist> | null;
+            return Boolean(entry && typeof entry.id === "string" && typeof entry.name === "string"
+              && Array.isArray(entry.tracks) && entry.tracks.every(isTrack));
+          }],
+        ];
+        if (data?.schema !== "fieldnote-backup-v1" || String(data.platform ?? "").startsWith("android")
+          || !lists.some(([key]) => key in data)
+          || lists.some(([key, valid]) => key in data && (!Array.isArray(data[key]) || !data[key].every(valid)))) {
+          throw new Error("请选择有效的 Windows 版备份");
+        }
         if (Array.isArray(data.favorites)) setFavorites(data.favorites);
         if (Array.isArray(data.history)) setHistory(data.history);
         if (Array.isArray(data.diaries)) setDiaries(data.diaries);
+        if (Array.isArray(data.playlists)) {
+          setPlaylists(data.playlists);
+          if (!["search", "favorites", "local"].includes(collection)) setCollection("search");
+        }
         pushFrontendLog("INFO", "BACKUP", `成功导入备份文件: ${file.name}`);
         setBackupTip("导入成功！");
         setTimeout(() => setBackupTip(""), 2200);
       } catch (err) {
+        setBackupTip(String(err));
         pushFrontendLog("ERROR", "BACKUP", `导入备份失败: ${String(err)}`);
       }
     };
+    reader.onerror = () => setBackupTip("备份文件读取失败");
     reader.readAsText(file);
     e.target.value = "";
   };
 
   const playPrev = () => {
     if (!queue.length) return;
-    playFromList(queue, (currentIndex - 1 + queue.length) % queue.length);
+    void playFromList(queue, currentIndex < 0 ? queue.length - 1 : (currentIndex - 1 + queue.length) % queue.length);
   };
 
   const seekTo = (ms: number) => {
     const a = audioRef.current;
-    if (!a) return;
-    a.currentTime = Math.max(0, ms / 1000);
-    setPositionMs(ms);
+    if (!a || !audioHasSource.current || !Number.isFinite(a.duration)) return;
+    a.currentTime = Math.max(0, Math.min(a.duration, ms / 1000));
+    setPositionMs(a.currentTime * 1000);
   };
 
   const toggleFav = (t: Track) => {
@@ -368,32 +633,108 @@ export default function App() {
     setAuthMap(updated);
   };
 
-  const copyAllLogs = async () => {
-    const text = [
-      "=== Fieldnote Music Desktop Diagnostics (Win11 v0.4.0) ===",
-      `Count: ${logs.length} | Errors: ${errorCount}`,
-      "",
-      ...logs.map((l) => `[${l.time}] [${l.level}] [${l.tag}] ${l.message}`),
-    ].join("\n");
-    await navigator.clipboard.writeText(text);
-    setCopiedTip(true);
-    setTimeout(() => setCopiedTip(false), 1800);
+  const logText = visibleLogs.map((l) => `[${l.time}] [${l.level}] [${l.tag}] ${l.message}`).join("\n");
+  const copyLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(logText);
+      setCopiedTip(true);
+      setTimeout(() => setCopiedTip(false), 1800);
+    } catch (error) {
+      pushFrontendLog("ERROR", "DIAGNOSTICS", "复制日志失败：" + String(error));
+    }
   };
 
+  const trayActions = useRef({ previous: playPrev, toggle: togglePlay, next: playNext });
+  trayActions.current = { previous: playPrev, toggle: togglePlay, next: playNext };
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const unlisten = listen<keyof typeof trayActions.current>("fieldnote-media-action", ({ payload }) => {
+      trayActions.current[payload]?.();
+    });
+    return () => { unlisten.then((stop) => stop()).catch(() => {}); };
+  }, []);
+
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = currentTrack ? new MediaMetadata({
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      artwork: currentTrack.cover_url ? [{ src: currentTrack.cover_url }] : [],
+    }) : null;
+    navigator.mediaSession.playbackState = currentTrack ? (isPlaying ? "playing" : "paused") : "none";
+  }, [currentTrack, isPlaying]);
+
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
+      play: () => { if (audioRef.current?.paused) trayActions.current.toggle(); },
+      pause: () => audioRef.current?.pause(),
+      previoustrack: () => trayActions.current.previous(),
+      nexttrack: () => trayActions.current.next(),
+      seekforward: ({ seekOffset }) => {
+        if (audioRef.current) seekTo((audioRef.current.currentTime + (seekOffset ?? 15)) * 1000);
+      },
+      seekbackward: ({ seekOffset }) => {
+        if (audioRef.current) seekTo((audioRef.current.currentTime - (seekOffset ?? 15)) * 1000);
+      },
+      seekto: ({ seekTime }) => { if (seekTime !== undefined) seekTo(seekTime * 1000); },
+    };
+    const actions = Object.keys(handlers) as MediaSessionAction[];
+    for (const action of actions) {
+      try { navigator.mediaSession.setActionHandler(action, handlers[action] ?? null); } catch { /* WebView capability */ }
+    }
+    return () => {
+      for (const action of actions) {
+        try { navigator.mediaSession.setActionHandler(action, null); } catch { /* WebView capability */ }
+      }
+    };
+  }, []);
+
+  const queueView = (
+    <QueueView queue={queue} currentIndex={currentIndex} onPlay={(index) => void playFromList(queue, index)} onRemove={removeQueued} />
+  );
+
   return (
-    <div className="h-screen w-screen bg-canvas flex flex-col p-4 gap-3.5 overflow-hidden">
+    <div className={"fn-app relative h-screen w-screen bg-canvas flex flex-col gap-3.5 overflow-hidden " + (mini ? "p-3" : "p-4")}
+      data-theme={appearance.theme} data-frame={appearance.frame} data-lyrics={appearance.lyrics} data-cover={appearance.cover}
+      style={appearanceStyle(appearance)}>
       <audio
         ref={audioRef}
         crossOrigin="anonymous"
+        onPlay={(event) => { if (audioHasSource.current) setIsPlaying(!event.currentTarget.paused); }}
+        onPause={(event) => { if (event.currentTarget.paused) setIsPlaying(false); }}
+        onLoadedMetadata={(event) => {
+          const audio = event.currentTarget;
+          if (!audioHasSource.current || !Number.isFinite(audio.duration)) return;
+          setDurationMs(audio.duration * 1000);
+          if (pendingSeek.current > 0) {
+            audio.currentTime = Math.min(audio.duration, pendingSeek.current);
+            pendingSeek.current = 0;
+          }
+        }}
         onTimeUpdate={(e) => {
+          if (!audioHasSource.current) return;
           const a = e.currentTarget;
           setPositionMs(a.currentTime * 1000);
           if (a.duration && !Number.isNaN(a.duration)) setDurationMs(a.duration * 1000);
         }}
-        onEnded={playNext}
-        onError={() => pushFrontendLog("ERROR", "AUDIO", `音频解码或网络流中断: ${currentTrack?.title ?? ""}`)}
+        onEnded={trackEnded}
+        onError={() => {
+          if (!audioHasSource.current) return;
+          audioHasSource.current = false;
+          setIsPlaying(false);
+          setPlaybackError("音频无法播放。请重试，或检查文件格式和网络连接。");
+          pushFrontendLog("ERROR", "AUDIO", "音频解码失败或音频流中断");
+        }}
       />
 
+      {mini ? (
+        <CompactPlayer track={currentTrack} isPlaying={isPlaying} position={positionMs} duration={durationMs}
+          mode={playMode} appearance={appearance} expanded={panel === "queue"} windowChanging={windowChanging}
+          error={playbackError} queue={queueView} onExpand={() => setPanel((value) => value === "queue" ? "lyrics" : "queue")}
+          onRestore={() => void changeMini(false)} onPrevious={playPrev} onToggle={togglePlay} onNext={playNext}
+          onMode={cyclePlayMode} onSeek={seekTo} />
+      ) : <>
       {/* 全屏山脊监听台 OR 常规三栏控制台 */}
       {monitorOpen && currentTrack ? (
         <SpectralMonitor
@@ -403,13 +744,15 @@ export default function App() {
           durationMs={durationMs}
           lyrics={lyrics}
           activeLyricIdx={activeLyricIdx}
-          analyser={analyserNode}
+          ridgelineRef={ridgelineRef}
           onClose={() => setMonitorOpen(false)}
           onTogglePlay={togglePlay}
           onPrev={playPrev}
           onNext={playNext}
           onSeek={seekTo}
           onSliceLyric={(lyricText, ms) => {
+            setDiaryDate(todayKey());
+            setEditingDiary(null);
             setDraftSlice({ track: currentTrack, ms, lyric: lyricText });
             setMonitorOpen(false);
             setTab("DIARY");
@@ -419,7 +762,7 @@ export default function App() {
         <div className="flex-1 flex gap-4 min-h-0">
           {/* 左侧导轨 */}
           <aside className="w-60 neu-raised rounded-3xl p-5 flex flex-col justify-between shrink-0">
-            <div className="space-y-5">
+            <div className="space-y-4 overflow-y-auto min-h-0 pr-1">
               <div>
                 <h1 className="text-lg font-extrabold tracking-tight">FIELDNOTE MUSIC</h1>
                 <p className="font-mono text-[10px] text-neutral-500 mt-0.5">AUDIO CONSOLE v0.4.0</p>
@@ -445,6 +788,7 @@ export default function App() {
                   { id: "LIBRARY" as Tab, label: "曲库总览", icon: Music },
                   { id: "CALENDAR" as Tab, label: "听歌日历", icon: Calendar },
                   { id: "DIARY" as Tab, label: "音乐日记", icon: BookOpen },
+                  { id: "APPEARANCE" as Tab, label: "外观与播放", icon: Settings },
                   { id: "ACCOUNTS" as Tab, label: "音源与日志", icon: Settings },
                 ].map((item) => {
                   const Icon = item.icon;
@@ -452,7 +796,7 @@ export default function App() {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setTab(item.id)}
+                      onClick={() => item.id === "LIBRARY" ? openCollection("search") : setTab(item.id)}
                       className={`w-full flex items-center justify-between px-4 py-2.5 rounded-2xl text-sm font-medium transition ${
                         active ? "bg-charcoal text-white shadow-md" : "text-neutral-600 hover:bg-recessed/70"
                       }`}
@@ -471,21 +815,26 @@ export default function App() {
                 })}
               </nav>
 
-              <div className="pt-2 border-t border-neutral-300/60">
-                <p className="text-xs font-semibold text-neutral-500 mb-2">本地混合歌单</p>
-                <button
-                  onClick={() => {
-                    setTab("LIBRARY");
-                    setTracks(favorites);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-sm flex items-center justify-between hover:bg-recessed/70"
-                >
-                  <span className="flex items-center gap-2">
-                    <Heart className="w-3.5 h-3.5 text-coralSignal" />
-                    我喜欢的音乐
-                  </span>
-                  <span className="font-mono text-xs text-neutral-400">{favorites.length}</span>
+              <div className="pt-2 border-t border-neutral-300/60 space-y-1">
+                <div className="flex items-center gap-1">
+                  <p className="text-xs font-semibold text-neutral-500 mr-auto">歌单</p>
+                  <button className="fn-icon" title="新建歌单" aria-label="新建歌单" onClick={() => setPlaylistDialog("create")}><Plus size={15} /></button>
+                  <button className="fn-icon" title="导入在线歌单" aria-label="导入在线歌单" onClick={() => setPlaylistDialog("import")}><Download size={15} /></button>
+                </div>
+                <button className="fn-sidebar-row" aria-current={tab === "LIBRARY" && collection === "favorites" ? "page" : undefined}
+                  onClick={() => openCollection("favorites")}>
+                  <Heart size={14} className="text-coralSignal" /><span className="flex-1 truncate">我喜欢的音乐</span><span>{favorites.length}</span>
                 </button>
+                <button className="fn-sidebar-row" aria-current={tab === "LIBRARY" && collection === "local" ? "page" : undefined}
+                  onClick={() => openCollection("local")}>
+                  <FolderOpen size={14} /><span className="flex-1 truncate">本地音乐</span><span>{localTracks.length}</span>
+                </button>
+                {playlists.map((list) => (
+                  <button key={list.id} className="fn-sidebar-row" title={list.name} aria-current={tab === "LIBRARY" && collection === list.id ? "page" : undefined}
+                    onClick={() => openCollection(list.id)}>
+                    <ListMusic size={14} /><span className="flex-1 truncate">{list.name}</span><span>{list.tracks.length}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -498,110 +847,41 @@ export default function App() {
           {/* 中央主工作区 */}
           <main className="flex-1 flex flex-col gap-4 min-w-0 min-h-0">
             {tab === "LIBRARY" && (
-              <>
-                <form onSubmit={handleSearch} className="neu-pressed rounded-2xl px-4 py-2 flex items-center gap-3">
-                  <Search className="w-4 h-4 text-neutral-500" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="搜索 B站音频 / 网易云..."
-                    className="flex-1 bg-transparent outline-none text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="bg-charcoal text-white text-xs font-medium px-4 py-1.5 rounded-xl hover:opacity-90"
-                  >
-                    {searching ? "检索中..." : "搜索"}
-                  </button>
-                </form>
-
-                <div className="flex items-center gap-2">
-                  {[
-                    { key: null, label: "全部" },
-                    { key: "BILI", label: "B站音频" },
-                    { key: "NCM", label: "网易云" },
-                  ].map((f) => (
-                    <button
-                      key={String(f.key)}
-                      onClick={() => setSourceFilter(f.key)}
-                      className={`px-4 py-1.5 rounded-full text-xs font-medium transition ${
-                        sourceFilter === f.key ? "bg-charcoal text-white" : "neu-raised-sm text-neutral-600"
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex-1 neu-raised rounded-3xl p-5 flex flex-col min-h-0">
-                  <div className="flex items-center justify-between mb-3">
-                    <h2 className="text-sm font-bold">聚合曲目列表</h2>
-                    <span className="font-mono text-xs text-neutral-500 tabular-nums">
-                      {String(tracks.length).padStart(2, "0")} TRACKS
-                    </span>
-                  </div>
-                  <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                    {tracks.length === 0 ? (
-                      <div className="h-full flex items-center justify-center text-sm text-neutral-400">
-                        输入歌名按回车搜索（支持 B 站 DASH 与网易云自动换源）
-                      </div>
-                    ) : (
-                      tracks.map((t, idx) => {
-                        const active = currentTrack?.id === t.id;
-                        const isFav = favorites.some((f) => f.id === t.id);
-                        return (
-                          <div
-                            key={t.id}
-                            onClick={() => playFromList(tracks, idx)}
-                            className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl cursor-pointer transition ${
-                              active ? "neu-pressed" : "hover:bg-recessed/50"
-                            }`}
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                active ? "bg-limeSignal shadow-[0_0_6px_#D4F542]" : "bg-neutral-300"
-                              }`}
-                            />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium truncate">{t.title}</p>
-                              <div className="flex items-center gap-2 mt-0.5">
-                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-recessed text-neutral-600">
-                                  {t.source}
-                                </span>
-                                <span className="text-xs text-neutral-500 truncate">{t.artist}</span>
-                              </div>
-                            </div>
-                            <span className="font-mono text-xs text-neutral-500 tabular-nums">
-                              {formatMs(t.duration_ms)}
-                            </span>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleFav(t);
-                              }}
-                              className="p-1.5 rounded-lg hover:bg-recessed"
-                            >
-                              <Heart
-                                className={`w-4 h-4 ${
-                                  isFav ? "fill-coralSignal text-coralSignal" : "text-neutral-400"
-                                }`}
-                              />
-                            </button>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              </>
+              <LibraryView key={collection}
+                collection={collection} playlist={playlist} playlists={playlists} tracks={tracks} favorites={favorites}
+                activeId={currentTrack?.id} query={query} filter={sourceFilter} searching={searching}
+                scanning={scanning} notice={libraryNotice}
+                onQuery={setQuery} onFilter={(source) => { setSourceFilter(source); void handleSearch(source); }}
+                onSearch={() => void handleSearch()} onScan={(folders) => void pickLocal(folders)}
+                onPlay={(index) => void playFromList(tracks, index)} onFavorite={toggleFav} onQueueNext={queueNext}
+                onAdd={(id, track) => setPlaylists((lists) => lists.map((list) =>
+                  id === list.id && !list.tracks.some((item) => item.id === track.id)
+                    ? { ...list, tracks: [...list.tracks, track] } : list))}
+                onMove={(id, track) => setPlaylists((lists) => lists.map((list) => {
+                  if (list.id === collection) return { ...list, tracks: list.tracks.filter((item) => item.id !== track.id) };
+                  if (list.id === id && !list.tracks.some((item) => item.id === track.id)) return { ...list, tracks: [...list.tracks, track] };
+                  return list;
+                }))}
+                onRemove={(id, trackId) => setPlaylists((lists) => lists.map((list) =>
+                  id === list.id ? { ...list, tracks: list.tracks.filter((track) => track.id !== trackId) } : list))}
+                onRename={(name) => setPlaylists((lists) => lists.map((list) => list.id === collection ? { ...list, name } : list))}
+                onDelete={() => { setPlaylists((lists) => lists.filter((list) => list.id !== collection)); openCollection("favorites"); }}
+              />
             )}
+
+            {tab === "APPEARANCE" && <AppearanceSettings value={appearance} onChange={setAppearance} />}
 
             {tab === "CALENDAR" && (
               <CalendarView
                 history={history}
                 diaries={diaries}
                 onPlayTrack={(t) => playFromList([t], 0)}
-                onJumpToDiary={() => setTab("DIARY")}
+                onJumpToDiary={(date, entry) => {
+                  setDraftSlice(null);
+                  setDiaryDate(date);
+                  setEditingDiary(entry ?? null);
+                  setTab("DIARY");
+                }}
               />
             )}
 
@@ -612,15 +892,29 @@ export default function App() {
                 currentPositionMs={positionMs}
                 currentLyric={activeLyricIdx >= 0 ? lyrics[activeLyricIdx]?.text || "" : ""}
                 draftSlice={draftSlice}
+                composeDate={diaryDate}
+                editing={editingDiary}
                 onClearDraftSlice={() => setDraftSlice(null)}
-                onAddDiary={(entry) => setDiaries((prev) => [entry, ...prev])}
-                onDeleteDiary={(id) => setDiaries((prev) => prev.filter((x) => x.id !== id))}
+                onSaveDiary={(entry) => {
+                  setDiaries((prev) => prev.some((item) => item.id === entry.id)
+                    ? prev.map((item) => item.id === entry.id ? entry : item) : [entry, ...prev]);
+                  setEditingDiary(null);
+                }}
+                onEditDiary={(entry) => {
+                  setDraftSlice(null);
+                  setDiaryDate(entry?.date_key ?? todayKey());
+                  setEditingDiary(entry);
+                }}
+                onDeleteDiary={(id) => {
+                  setDiaries((prev) => prev.filter((item) => item.id !== id));
+                  if (editingDiary?.id === id) setEditingDiary(null);
+                }}
                 onPlaySlice={(t, ms) => playFromList([t], 0, ms || 0)}
               />
             )}
 
             {tab === "ACCOUNTS" && (
-              <div className="flex-1 flex flex-col gap-4 min-h-0">
+              <div className="flex-1 flex flex-col gap-4 min-h-0 overflow-y-auto pr-2">
                 <div className="neu-raised rounded-3xl p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-bold">音源账号授权（原生登录窗口 · 自动捕获凭证）</h2>
@@ -767,22 +1061,33 @@ export default function App() {
                   )}
                 </div>
                 {/* 实时运行日志与报错终端 */}
-                <div className="flex-1 neu-raised rounded-3xl p-5 flex flex-col min-h-0">
-                  <div className="flex items-center justify-between mb-3">
+                <div className="flex-1 neu-raised rounded-3xl p-5 flex flex-col min-h-52 shrink-0">
+                  <div className="flex flex-wrap gap-2 items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <Terminal className="w-4 h-4 text-charcoal" />
-                      <h2 className="text-sm font-bold">系统诊断与运行日志 · DIAGNOSTICS</h2>
+                      <h2 className="text-sm font-bold">诊断日志</h2>
                       <span className="font-mono text-[11px] text-neutral-500">
                         ({logs.length} 条 / {errorCount} 报错)
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
+                      <select className="fn-input py-1" aria-label="日志级别" value={logLevel} onChange={(event) => setLogLevel(event.target.value)}>
+                        <option value="ALL">全部级别</option>
+                        <option value="INFO">信息</option>
+                        <option value="WARN">警告</option>
+                        <option value="ERROR">错误</option>
+                      </select>
                       <button
-                        onClick={copyAllLogs}
+                        onClick={() => void copyLogs()}
+                        disabled={!visibleLogs.length}
                         className="bg-charcoal text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       >
                         <Copy className="w-3.5 h-3.5" />
-                        {copiedTip ? "已复制日志" : "复制完整日志"}
+                        {copiedTip ? "已复制" : "复制"}
+                      </button>
+                      <button className="fn-button" disabled={!visibleLogs.length}
+                        onClick={() => downloadText("fieldnote-diagnostics-" + todayKey() + ".txt", logText, "text/plain;charset=utf-8")}>
+                        <Download size={14} />导出
                       </button>
                       <button
                         onClick={() => {
@@ -797,7 +1102,7 @@ export default function App() {
                     </div>
                   </div>
                   <div className="flex-1 neu-pressed rounded-2xl p-3.5 overflow-y-auto font-mono text-xs space-y-1.5 select-text">
-                    {logs.map((l, i) => (
+                    {visibleLogs.map((l, i) => (
                       <div key={i} className="leading-relaxed break-all">
                         <span className="text-neutral-400">[{l.time}]</span>{" "}
                         <span
@@ -823,10 +1128,10 @@ export default function App() {
 
           {/* 右侧监听台：仅在曲库页显示 */}
           {tab === "LIBRARY" && (
-            <aside className="w-80 neu-raised rounded-3xl p-5 flex flex-col gap-4 shrink-0 min-h-0">
-              <div
+            <aside className="w-60 lg:w-64 xl:w-80 neu-raised rounded-3xl p-4 flex flex-col gap-3 shrink-0 min-h-0">
+              <button
                 onClick={() => currentTrack && setMonitorOpen(true)}
-                className="neu-pressed rounded-2xl p-2.5 aspect-square w-full flex items-center justify-center overflow-hidden cursor-pointer"
+                className="fn-cover fn-frame neu-pressed rounded-2xl p-2.5 aspect-square w-full max-h-48 flex items-center justify-center overflow-hidden cursor-pointer shrink-0"
                 title="点击展开全屏山脊监听台"
               >
                 {currentTrack?.cover_url ? (
@@ -839,14 +1144,21 @@ export default function App() {
                 ) : (
                   <span className="font-mono text-xs text-neutral-400">NO SIGNAL</span>
                 )}
-              </div>
+              </button>
               <div className="text-center">
                 <p className="text-sm font-bold truncate">{currentTrack?.title ?? "等待播放"}</p>
                 <p className="font-mono text-[11px] text-neutral-500 truncate mt-0.5">
                   {currentTrack ? `${currentTrack.artist} · ${currentTrack.quality_tag}` : "FIELDNOTE MONITOR"}
                 </p>
               </div>
-              <div className="flex-1 neu-pressed dot-matrix rounded-2xl p-4 overflow-y-auto space-y-2.5 text-center">
+              <div className="flex gap-2 shrink-0">
+                <button className="fn-button flex-1 justify-center" aria-pressed={panel === "lyrics"} onClick={() => setPanel("lyrics")}>歌词</button>
+                <button className="fn-button flex-1 justify-center" aria-pressed={panel === "queue"} onClick={() => setPanel("queue")}>队列 {queue.length}</button>
+              </div>
+              {panel === "queue" ? (
+                <div className="flex-1 neu-pressed rounded-xl p-2 overflow-y-auto">{queueView}</div>
+              ) : (
+              <div className="flex-1 neu-pressed dot-matrix fn-lyrics rounded-2xl p-4 overflow-y-auto space-y-2.5 text-center">
                 {lyrics.length === 0 ? (
                   <p className="text-xs text-neutral-400 mt-10">暂无同步歌词</p>
                 ) : (
@@ -865,17 +1177,19 @@ export default function App() {
                   ))
                 )}
               </div>
+              )}
             </aside>
           )}
         </div>
       )}
 
+      {playbackError && <p role="alert" className="text-xs text-coralSignal truncate" title={playbackError}>{playbackError}</p>}
       {/* 底部悬浮深炭黑动态极光播控舱（点击空白/封面可展开全屏监听台） */}
       <footer
         onClick={() => currentTrack && setMonitorOpen((v) => !v)}
         className={`aurora-bar ${isPlaying ? "playing" : ""} h-[74px] rounded-2xl px-5 flex items-center gap-5 text-white shrink-0 cursor-pointer`}
       >
-        <div className="w-56 flex items-center gap-3 min-w-0 relative z-10">
+        <div className="w-40 xl:w-56 flex items-center gap-3 min-w-0 relative z-10">
           <div className="w-11 h-11 rounded-xl bg-neutral-800 overflow-hidden shrink-0">
             {currentTrack?.cover_url && (
               <img
@@ -923,7 +1237,8 @@ export default function App() {
             {formatMs(positionMs)}
           </span>
           <div className="flex-1">
-            <RidgelineProgress
+            <PlayerProgress
+              appearance={appearance}
               seedKey={currentTrack?.id ?? "idle"}
               progress={durationMs > 0 ? positionMs / durationMs : 0}
               isPlaying={isPlaying}
@@ -937,7 +1252,7 @@ export default function App() {
 
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex items-center gap-2.5 w-44 relative z-10"
+          className="flex items-center gap-2 relative z-10"
         >
           <Volume2 className="w-4 h-4 text-neutral-400 shrink-0" />
           <input
@@ -951,8 +1266,20 @@ export default function App() {
               setVolume(v);
               if (audioRef.current) audioRef.current.volume = v;
             }}
-            className="w-full accent-[#D4F542] cursor-pointer"
+            aria-label="音量"
+            className="w-16 xl:w-24 accent-[var(--fn-accent)] cursor-pointer"
           />
+          <button
+            onClick={() => { setTab("LIBRARY"); setMonitorOpen(false); setPanel("queue"); }}
+            title="播放队列" aria-label="播放队列"
+            className="p-1.5 rounded-lg hover:bg-white/10"
+          ><ListMusic className="w-4 h-4" /></button>
+          <button
+            disabled={windowChanging}
+            onClick={() => void changeMini(true)}
+            title="置顶迷你播放器" aria-label="置顶迷你播放器"
+            className="p-1.5 rounded-lg hover:bg-white/10"
+          ><PictureInPicture2 className="w-4 h-4" /></button>
           <button
             onClick={cyclePlayMode}
             title={playMode === "LIST" ? "列表循环" : playMode === "SINGLE" ? "单曲循环" : "随机播放"}
@@ -975,6 +1302,16 @@ export default function App() {
           </button>
         </div>
       </footer>
+      </>}
+      {playlistDialog && (
+        <PlaylistDialog mode={playlistDialog} onClose={() => setPlaylistDialog(null)} onCreate={savePlaylist}
+          onFolders={() => invoke<BiliFolder[]>("bili_favorite_folders")}
+          onImport={async (source: OnlineSource, input: string) => {
+            const imported = await invoke<ImportedPlaylist>("import_online_playlist", { source, input });
+            if (!imported.tracks.length) throw new Error("歌单里没有可导入的曲目");
+            savePlaylist(imported.name, imported.tracks);
+          }} />
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { ArrowLeft, Play, Pause, SkipBack, SkipForward, BookmarkPlus, Repeat } from "lucide-react";
 import { LyricLine, Track, formatMs } from "../types";
+import { RIDGELINE_BINS, ridgelineBin, type RidgelineHistory } from "../ridgelineHistory";
 
 interface Props {
   track: Track;
@@ -9,7 +10,7 @@ interface Props {
   durationMs: number;
   lyrics: LyricLine[];
   activeLyricIdx: number;
-  analyser: AnalyserNode | null;
+  ridgelineRef: React.RefObject<RidgelineHistory>;
   onClose: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
@@ -18,15 +19,7 @@ interface Props {
   onSliceLyric: (lyricText: string, ms: number) => void;
 }
 
-const BUCKETS = 220;
 const BAND_LABELS = ["SUB", "BASS", "MID", "HIGH-M", "TREBLE"];
-const BAND_RANGES: [number, number][] = [
-  [0, 3],
-  [3, 9],
-  [9, 24],
-  [24, 52],
-  [52, 96],
-];
 
 export const SpectralMonitor: React.FC<Props> = ({
   track,
@@ -35,7 +28,7 @@ export const SpectralMonitor: React.FC<Props> = ({
   durationMs,
   lyrics,
   activeLyricIdx,
-  analyser,
+  ridgelineRef,
   onClose,
   onTogglePlay,
   onPrev,
@@ -44,26 +37,16 @@ export const SpectralMonitor: React.FC<Props> = ({
   onSliceLyric,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // Recorded real 5-band FFT terrain: 5 x BUCKETS, values in 0..1
-  const terrainRef = useRef<Float32Array[]>(
-    Array.from({ length: 5 }, () => new Float32Array(BUCKETS))
-  );
   const progress = durationMs > 0 ? Math.max(0, Math.min(1, positionMs / durationMs)) : 0;
-  const progressRef = useRef(progress);
-  progressRef.current = progress;
-
-  // Reset seismograph paper tape when switching tracks
-  useEffect(() => {
-    terrainRef.current = Array.from({ length: 5 }, () => new Float32Array(BUCKETS));
-  }, [track.id]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let rafId = 0;
-    const freqData = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
 
     const draw = () => {
+      const terrain = ridgelineRef.current;
+      if (!terrain) return;
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const tw = Math.max(1, Math.floor(rect.width * dpr));
@@ -75,26 +58,7 @@ export const SpectralMonitor: React.FC<Props> = ({
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const p = progressRef.current;
-      const bucketIdx = Math.min(BUCKETS - 1, Math.max(0, Math.floor(p * (BUCKETS - 1))));
-
-      // Sample real FFT frequencies into the current seismograph bucket
-      if (isPlaying && analyser && freqData) {
-        analyser.getByteFrequencyData(freqData);
-        for (let b = 0; b < 5; b++) {
-          const [start, end] = BAND_RANGES[b];
-          let sum = 0;
-          let cnt = 0;
-          for (let k = start; k < Math.min(end, freqData.length); k++) {
-            sum += freqData[k];
-            cnt++;
-          }
-          const avg = cnt > 0 ? sum / (cnt * 255) : 0;
-          const boosted = Math.min(1, Math.pow(avg, 0.85) * 1.15);
-          const arr = terrainRef.current[b];
-          arr[bucketIdx] = Math.max(arr[bucketIdx] * 0.75, boosted);
-        }
-      }
+      const bucketIdx = ridgelineBin(progress);
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -105,14 +69,14 @@ export const SpectralMonitor: React.FC<Props> = ({
       const leftPad = 42;
       const rightPad = 10;
       const plotW = Math.max(1, w - leftPad - rightPad);
-      const cursorX = leftPad + p * plotW;
+      const cursorX = leftPad + progress * plotW;
       const topPad = 20;
       const bottomPad = 24;
       const rowStep = (h - topPad - bottomPad) / 5;
 
       for (let t = 0; t < 5; t++) {
         const baseY = topPad + (t + 0.85) * rowStep;
-        const arr = terrainRef.current[t];
+        const arr = terrain[t];
 
         // Band label on the left
         ctx.font = "10px 'Share Tech Mono', monospace";
@@ -128,14 +92,14 @@ export const SpectralMonitor: React.FC<Props> = ({
         ctx.stroke();
 
         // Recorded seismograph ridgeline up to bucketIdx
-        if (bucketIdx > 0) {
+        if (bucketIdx > 0 || arr[0] > 0) {
           ctx.beginPath();
           ctx.moveTo(leftPad, baseY);
           for (let i = 0; i <= bucketIdx; i++) {
-            const x = leftPad + (i / (BUCKETS - 1)) * plotW;
+            const x = leftPad + (i / (RIDGELINE_BINS - 1)) * plotW;
             const prev = arr[Math.max(0, i - 1)];
             const curr = arr[i];
-            const next = arr[Math.min(BUCKETS - 1, i + 1)];
+            const next = arr[Math.min(RIDGELINE_BINS - 1, i + 1)];
             const smoothed = prev * 0.25 + curr * 0.5 + next * 0.25;
             const y = baseY - smoothed * (rowStep * 0.82);
             ctx.lineTo(x, y);
@@ -190,7 +154,7 @@ export const SpectralMonitor: React.FC<Props> = ({
 
     draw();
     return () => cancelAnimationFrame(rafId);
-  }, [track.id, isPlaying, progress, analyser]);
+  }, [track.id, isPlaying, progress, ridgelineRef]);
 
   const activeLyric = activeLyricIdx >= 0 ? lyrics[activeLyricIdx]?.text : "";
 
@@ -312,7 +276,7 @@ export const SpectralMonitor: React.FC<Props> = ({
           <div className="flex items-center justify-between mb-3">
             <span className="font-mono text-xs text-neutral-500">实时滚动歌词 · SYNCHRONIZED LYRICS</span>
           </div>
-          <div className="flex-1 neu-pressed dot-matrix rounded-2xl p-5 overflow-y-auto space-y-3">
+          <div className="flex-1 neu-pressed dot-matrix fn-lyrics rounded-2xl p-5 overflow-y-auto space-y-3">
             {lyrics.length === 0 ? (
               <div className="h-full flex items-center justify-center text-sm text-neutral-400">
                 暂无同步歌词

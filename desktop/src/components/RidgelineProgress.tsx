@@ -5,6 +5,7 @@ interface Props {
   progress: number; // 0..1
   isPlaying: boolean;
   onSeek: (fraction: number) => void;
+  accent?: string;
 }
 
 interface Particle {
@@ -19,7 +20,7 @@ interface Particle {
 
 const AURORA_COLORS = ["#D4F542", "#7FF58A", "#38E8D5", "#9D7BFF"];
 
-export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlaying, onSeek }) => {
+export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlaying, onSeek, accent = "#D4F542" }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
   const phaseRef = useRef(0);
@@ -85,7 +86,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
         const grad = ctx.createLinearGradient(startX, 0, cursorX, 0);
         grad.addColorStop(0, "rgba(157, 123, 255, 0.85)");
         grad.addColorStop(0.45, "rgba(56, 232, 213, 0.92)");
-        grad.addColorStop(1, "#D4F542");
+        grad.addColorStop(1, accent);
 
         ctx.save();
         ctx.beginPath();
@@ -163,8 +164,8 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
       ctx.save();
       ctx.beginPath();
       ctx.arc(cursorX, cy, 5.2 * pulse, 0, Math.PI * 2);
-      ctx.fillStyle = "#D4F542";
-      ctx.shadowColor = "#D4F542";
+      ctx.fillStyle = accent;
+      ctx.shadowColor = accent;
       ctx.shadowBlur = 12 + p * 8;
       ctx.fill();
       ctx.restore();
@@ -179,7 +180,7 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
 
     draw();
     return () => cancelAnimationFrame(rafId);
-  }, [seedKey, isPlaying, progress]);
+  }, [seedKey, isPlaying, progress, accent]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.stopPropagation();
@@ -194,6 +195,20 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
     <canvas
       ref={canvasRef}
       onClick={handleClick}
+      role="slider"
+      tabIndex={0}
+      aria-label="播放进度"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(progress * 100)}
+      onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = event.key === "Home" ? 0 : event.key === "End" ? 1
+          : progress + (event.key === "ArrowRight" ? 0.02 : -0.02);
+        onSeek(Math.max(0, Math.min(1, next)));
+      }}
       className="w-full h-11 cursor-pointer"
       title="点击液态进度条跳转进度"
     />

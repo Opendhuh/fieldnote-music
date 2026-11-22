@@ -927,6 +927,8 @@ dependencies = [
  "tokio",
  "url",
  "urlencoding",
+ "uuid",
+ "windows",
 ]
 
 [[package]]

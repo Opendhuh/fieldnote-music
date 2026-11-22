@@ -1,12 +1,25 @@
+export type OnlineSource = "BILI" | "NCM" | "QQ";
+
 export interface Track {
   id: string;
-  source: "BILI" | "NCM" | "QQ";
+  source: OnlineSource | "LOCAL";
   source_id: string;
   title: string;
   artist: string;
   cover_url: string;
   duration_ms: number;
   quality_tag: string;
+}
+
+export interface Playlist {
+  id: string;
+  name: string;
+  tracks: Track[];
+}
+
+export interface ImportedPlaylist {
+  name: string;
+  tracks: Track[];
 }
 
 export interface ResolvedStream {
@@ -53,7 +66,6 @@ export function formatMs(ms: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function todayKey(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export function todayKey(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Play, BookmarkPlus, Trash2 } from "lucide-react";
+import { Play, BookmarkPlus, Pencil, Trash2 } from "lucide-react";
 import { DiaryEntry, Track, formatMs, todayKey } from "../types";
 
 interface Props {
@@ -8,8 +8,11 @@ interface Props {
   currentPositionMs: number;
   currentLyric: string;
   draftSlice: { track?: Track; ms?: number; lyric?: string } | null;
+  composeDate: string;
+  editing: DiaryEntry | null;
   onClearDraftSlice: () => void;
-  onAddDiary: (entry: DiaryEntry) => void;
+  onSaveDiary: (entry: DiaryEntry) => void;
+  onEditDiary: (entry: DiaryEntry | null) => void;
   onDeleteDiary: (id: string) => void;
   onPlaySlice: (track: Track, ms?: number) => void;
 }
@@ -22,8 +25,11 @@ export const DiaryView: React.FC<Props> = ({
   currentPositionMs,
   currentLyric,
   draftSlice,
+  composeDate,
+  editing,
   onClearDraftSlice,
-  onAddDiary,
+  onSaveDiary,
+  onEditDiary,
   onDeleteDiary,
   onPlaySlice,
 }) => {
@@ -39,15 +45,25 @@ export const DiaryView: React.FC<Props> = ({
     if (draftSlice) setAttachedSlice(draftSlice);
   }, [draftSlice]);
 
+  React.useEffect(() => {
+    setContent(editing?.content ?? "");
+    setMood(editing?.mood ?? MOODS[0]);
+    if (editing) {
+      setAttachedSlice({ track: editing.track, ms: editing.slice_ms, lyric: editing.slice_lyric });
+    } else if (!draftSlice) {
+      setAttachedSlice(null);
+    }
+  }, [editing, composeDate]);
+
   const handleSave = () => {
     if (!content.trim() && !attachedSlice?.lyric) return;
-    onAddDiary({
-      id: `d_${Date.now()}`,
-      created_at: Date.now(),
-      date_key: todayKey(),
+    onSaveDiary({
+      id: editing?.id ?? crypto.randomUUID(),
+      created_at: editing?.created_at ?? Date.now(),
+      date_key: composeDate || todayKey(),
       mood,
       content: content.trim() || "记录了一段旋律切片。",
-      track: attachedSlice?.track ?? currentTrack ?? undefined,
+      track: attachedSlice?.track ?? (editing ? undefined : currentTrack ?? undefined),
       slice_ms: attachedSlice?.ms,
       slice_lyric: attachedSlice?.lyric,
     });
@@ -85,7 +101,13 @@ export const DiaryView: React.FC<Props> = ({
                       ● {d.mood}
                     </span>
                     <button
+                      onClick={() => onEditDiary(d)}
+                      aria-label="编辑日记"
+                      className="fn-icon"
+                    ><Pencil className="w-3.5 h-3.5" /></button>
+                    <button
                       onClick={() => onDeleteDiary(d.id)}
+                      aria-label="删除日记"
                       className="text-neutral-400 hover:text-coralSignal p-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -133,7 +155,10 @@ export const DiaryView: React.FC<Props> = ({
 
       {/* Right Quick Slice Composer */}
       <div className="w-80 neu-raised rounded-3xl p-5 flex flex-col gap-3 shrink-0">
-        <h3 className="text-sm font-bold">正在记实 / 旋律切片助手</h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold">{editing ? "编辑日记" : "写日记"} · {composeDate}</h3>
+          {editing && <button className="fn-button" onClick={() => onEditDiary(null)}>取消</button>}
+        </div>
         <div className="flex flex-wrap gap-1.5">
           {MOODS.map((m) => (
             <button
@@ -183,7 +208,7 @@ export const DiaryView: React.FC<Props> = ({
           onClick={handleSave}
           className="bg-charcoal text-limeSignal py-2.5 rounded-xl text-xs font-bold hover:opacity-90"
         >
-          保存到音乐日记
+          {editing ? "保存修改" : "保存到音乐日记"}
         </button>
       </div>
     </div>

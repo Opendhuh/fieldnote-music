@@ -1,0 +1,86 @@
+import { Maximize2, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, X } from "lucide-react";
+import { Track, formatMs } from "../types";
+import { PlayerProgress, Appearance } from "./AppearanceSettings";
+
+interface QueueProps {
+  queue: Track[];
+  currentIndex: number;
+  onPlay: (index: number) => void;
+  onRemove: (index: number) => void;
+}
+
+export function QueueView({ queue, currentIndex, onPlay, onRemove }: QueueProps) {
+  if (!queue.length) return <p className="p-3 text-center text-xs text-neutral-500">播放一首歌，或将曲目加入队列。</p>;
+  return (
+    <ol className="space-y-1" aria-label="播放队列">
+      {queue.map((track, index) => (
+        <li key={track.id + "/" + index} className="flex items-center gap-1 hover:bg-raised/60 rounded-lg">
+          <button className="min-w-0 flex-1 text-left px-2 py-1.5 text-xs truncate"
+            aria-current={currentIndex === index ? "true" : undefined} onClick={() => onPlay(index)} title={track.title}>
+            <span className="font-mono mr-2 text-neutral-500">{index + 1}</span>
+            <span className={currentIndex === index ? "font-bold" : ""}>{track.title}</span>
+          </button>
+          {currentIndex !== index && <button className="fn-icon" aria-label={"从队列移除 " + track.title}
+            onClick={() => onRemove(index)}><X size={13} /></button>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+interface CompactProps {
+  track: Track | null;
+  isPlaying: boolean;
+  position: number;
+  duration: number;
+  mode: "LIST" | "SINGLE" | "SHUFFLE";
+  appearance: Appearance;
+  expanded: boolean;
+  windowChanging: boolean;
+  error: string;
+  queue: React.ReactNode;
+  onExpand: () => void;
+  onRestore: () => void;
+  onPrevious: () => void;
+  onToggle: () => void;
+  onNext: () => void;
+  onMode: () => void;
+  onSeek: (ms: number) => void;
+}
+
+export function CompactPlayer(props: CompactProps) {
+  const ModeIcon = props.mode === "SINGLE" ? Repeat1 : props.mode === "SHUFFLE" ? Shuffle : Repeat;
+  const modeLabel = props.mode === "SINGLE" ? "单曲循环" : props.mode === "SHUFFLE" ? "随机播放" : "列表循环";
+  return (
+    <section className="h-full flex flex-col gap-2 min-h-0">
+      <header className="flex gap-2 items-center">
+        <div className="min-w-0 flex-1">
+          <h1 className="font-bold text-sm truncate">{props.track?.title ?? "等待播放"}</h1>
+          {props.track && <p className="text-xs text-neutral-500 truncate">{props.track.artist}</p>}
+        </div>
+        <button className="fn-button" aria-expanded={props.expanded} onClick={props.onExpand}>队列</button>
+        <button className="fn-icon" title="返回主窗口" aria-label="返回主窗口" disabled={props.windowChanging}
+          onClick={props.onRestore}><Maximize2 size={16} /></button>
+      </header>
+      <div className="aurora-bar text-white rounded-xl px-3 flex items-center gap-2 shrink-0">
+        <span className="text-xs font-mono relative">{formatMs(props.position)}</span>
+        <div className="flex-1 relative min-w-0">
+          <PlayerProgress appearance={props.appearance} seedKey={props.track?.id ?? "idle"}
+            progress={props.duration ? props.position / props.duration : 0} isPlaying={props.isPlaying}
+            onSeek={(part) => props.onSeek(part * props.duration)} />
+        </div>
+        <span className="text-xs font-mono relative">{formatMs(props.duration)}</span>
+      </div>
+      <div className="flex items-center justify-center gap-3">
+        <button className="fn-icon" title={modeLabel} aria-label={modeLabel} onClick={props.onMode}><ModeIcon size={16} /></button>
+        <button className="fn-icon" aria-label="上一首" onClick={props.onPrevious}><SkipBack size={17} /></button>
+        <button className="fn-icon bg-limeSignal text-charcoal" aria-label={props.isPlaying ? "暂停" : "播放"}
+          onClick={props.onToggle}>{props.isPlaying ? <Pause size={17} /> : <Play size={17} />}</button>
+        <button className="fn-icon" aria-label="下一首" onClick={props.onNext}><SkipForward size={17} /></button>
+        <button className="fn-button" aria-label="快进 15 秒" onClick={() => props.onSeek(props.position + 15000)}>+15s</button>
+      </div>
+      {props.error && <p role="alert" className="text-xs text-coralSignal truncate" title={props.error}>{props.error}</p>}
+      {props.expanded && <div className="flex-1 overflow-y-auto neu-pressed rounded-xl p-1 min-h-0">{props.queue}</div>}
+    </section>
+  );
+}

@@ -20,8 +20,11 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent,
 };
+
+mod local_library;
+mod online_library;
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
@@ -36,7 +39,7 @@ pub struct LogEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Track {
     pub id: String,
-    pub source: String, // BILI | NCM | QQ
+    pub source: String,
     pub source_id: String,
     pub title: String,
     pub artist: String,
@@ -59,10 +62,13 @@ pub struct LyricLine {
 }
 
 #[derive(Debug, Clone)]
-struct ProxyTarget {
-    url: String,
-    referer: String,
-    cookie: Option<String>,
+enum ProxyTarget {
+    Remote {
+        url: String,
+        referer: String,
+        cookie: Option<String>,
+    },
+    Local(PathBuf),
 }
 
 #[derive(Clone)]
@@ -78,6 +84,14 @@ struct AppState {
     cookies: Arc<Mutex<HashMap<String, String>>>,
     logs: Arc<Mutex<Vec<LogEntry>>>,
     data_dir: PathBuf,
+    local_library_lock: Mutex<()>,
+    main_window_layout: Mutex<Option<MainWindowLayout>>,
+}
+
+struct MainWindowLayout {
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    maximized: bool,
 }
 
 impl AppState {
@@ -127,20 +141,22 @@ async fn proxy_stream_handler(
         guard.get(&id).cloned()
     };
 
-    let Some(target) = target else {
-        return Response::builder()
+    let (url, referer, cookie) = match target {
+        Some(ProxyTarget::Local(path)) => return local_library::stream_file(&path, &req_headers).await,
+        Some(ProxyTarget::Remote { url, referer, cookie }) => (url, referer, cookie),
+        None => return Response::builder()
             .status(StatusCode::NOT_FOUND)
             .body(Body::from("Stream not found"))
-            .unwrap();
+            .unwrap(),
     };
 
     let mut builder = state
         .client
-        .get(&target.url)
+        .get(url)
         .header("User-Agent", UA)
-        .header("Referer", &target.referer);
+        .header("Referer", referer);
 
-    if let Some(c) = &target.cookie {
+    if let Some(c) = cookie {
         builder = builder.header("Cookie", c);
     }
     if let Some(range) = req_headers.get(header::RANGE) {
@@ -342,6 +358,17 @@ async fn search_tracks(
         }
     }
 
+    if filter.is_none() || filter == Some("QQ") {
+        match online_library::search_qq(&state.client, state.cookie_for("QQ"), &kw).await {
+            Ok(list) => {
+                state.log(&app, "INFO", "QQ", format!("搜索返回 {} 条", list.len()));
+                results.extend(list);
+            }
+            Err(e) if filter == Some("QQ") => return Err(e),
+            Err(e) => state.log(&app, "ERROR", "QQ", format!("搜索失败: {e}")),
+        }
+    }
+
     Ok(results)
 }
 
@@ -414,27 +441,38 @@ async fn resolve_track_stream(
     app: AppHandle,
     state: State<'_, AppState>,
     track: Track,
+    auto_fallback: Option<bool>,
 ) -> Result<ResolvedStream, String> {
+    if track.source == "LOCAL" {
+        let path = local_library::registered_path(&state, &track.id)?;
+        return register_stream(&state, ProxyTarget::Local(path), "LOCAL".into(), track.quality_tag);
+    }
     state.log(&app, "INFO", &track.source, format!("解析音频流: {} ({})", track.title, track.source_id));
 
     let mut actual_source = track.source.clone();
-    let resolved = match track.source.as_str() {
+    let direct = match track.source.as_str() {
         "BILI" => resolve_bili_audio(&state.client, state.cookie_for("BILI"), &track.source_id).await,
-        "NCM" => {
-            let ncm_res = resolve_ncm_audio(&state.client, state.cookie_for("NCM"), &track.source_id).await;
-            if ncm_res.is_ok() {
-                ncm_res
-            } else {
-                state.log(&app, "WARN", "PLAYER", format!("网易云受限，自动尝试 B 站换源: {}", track.title));
-                let kw = format!("{} {}", track.title, track.artist);
-                let bili_list = search_bili(&state.client, state.cookie_for("BILI"), &kw).await?;
-                let first = bili_list.first().ok_or_else(|| "B站未找到可替换音源".to_string())?;
-                actual_source = "BILI".to_string();
-                let (u, _) = resolve_bili_audio(&state.client, state.cookie_for("BILI"), &first.source_id).await?;
-                Ok((u, "BILI 换源".to_string()))
+        "NCM" => resolve_ncm_audio(&state.client, state.cookie_for("NCM"), &track.source_id).await,
+        "QQ" => online_library::resolve_qq(&state.client, state.cookie_for("QQ"), &track.source_id).await,
+        other => Err(format!("暂不支持的音源: {}", other)),
+    };
+    let resolved = match direct {
+        Err(reason) if matches!(track.source.as_str(), "NCM" | "QQ") && auto_fallback.unwrap_or(true) => {
+            state.log(&app, "WARN", "PLAYER", format!("{} 音源不可用，尝试 B 站换源: {}", track.source, track.title));
+            let cookie = state.cookie_for("BILI");
+            let kw = format!("{} {}", track.title, track.artist);
+            match search_bili(&state.client, cookie.clone(), &kw).await {
+                Ok(list) if !list.is_empty() => match resolve_bili_audio(&state.client, cookie, &list[0].source_id).await {
+                    Ok((url, _)) => {
+                        actual_source = "BILI".to_string();
+                        Ok((url, "BILI 换源".to_string()))
+                    }
+                    Err(e) => Err(format!("{reason}。B 站换源失败：{e}")),
+                },
+                _ => Err(format!("{reason}。B 站未找到可替换音源")),
             }
         }
-        other => Err(format!("暂不支持的音源: {}", other)),
+        result => result,
     };
 
     let (real_url, tag) = match resolved {
@@ -445,30 +483,18 @@ async fn resolve_track_stream(
         }
     };
 
-    let key = format!("s_{}", Local::now().timestamp_millis());
-    let referer = if actual_source == "BILI" {
-        "https://www.bilibili.com/".to_string()
-    } else {
-        "https://music.163.com/".to_string()
-    };
-
-    {
-        let mut guard = state.targets.lock().unwrap();
-        guard.insert(
-            key.clone(),
-            ProxyTarget {
-                url: real_url,
-                referer,
-                cookie: state.cookie_for(&actual_source),
-            },
-        );
-    }
-
-    let proxy_url = format!("http://127.0.0.1:{}/stream/{}", state.proxy_port, key);
+    let referer = online_library::referer(&actual_source).to_string();
+    let cookie = if actual_source == "QQ" { None } else { state.cookie_for(&actual_source) };
     state.log(&app, "INFO", "PLAYER", format!("开始播放: {} [{}]", track.title, tag));
+    register_stream(&state, ProxyTarget::Remote { url: real_url, referer, cookie }, actual_source, tag)
+}
 
+fn register_stream(state: &AppState, target: ProxyTarget, actual_source: String, tag: String) -> Result<ResolvedStream, String> {
+    let key = uuid::Uuid::new_v4().to_string();
+    let mut targets = state.targets.lock().map_err(|e| e.to_string())?;
+    targets.insert(key.clone(), target);
     Ok(ResolvedStream {
-        proxy_url,
+        proxy_url: format!("http://127.0.0.1:{}/stream/{}", state.proxy_port, key),
         bitrate_tag: tag,
         actual_source,
     })
@@ -476,6 +502,9 @@ async fn resolve_track_stream(
 
 #[tauri::command]
 async fn fetch_lyrics(app: AppHandle, state: State<'_, AppState>, track: Track) -> Result<Vec<LyricLine>, String> {
+    if track.source == "LOCAL" {
+        return Ok(local_library::local_lyrics(&state, &track.id));
+    }
     let song_id = if track.source == "NCM" {
         Some(track.source_id.clone())
     } else {
@@ -495,8 +524,14 @@ async fn fetch_lyrics(app: AppHandle, state: State<'_, AppState>, track: Track) 
     };
     let Ok(text) = resp.text().await else { return Ok(vec![]) };
     let Ok(v) = serde_json::from_str::<Value>(&text) else { return Ok(vec![]) };
-    let raw = v["lrc"]["lyric"].as_str().unwrap_or("");
+    let lines = parse_lrc(v["lrc"]["lyric"].as_str().unwrap_or(""));
+    if !lines.is_empty() {
+        state.log(&app, "INFO", "LYRIC", format!("已加载歌词: {} ({} 行)", track.title, lines.len()));
+    }
+    Ok(lines)
+}
 
+fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     let line_re = Regex::new(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]").unwrap();
     let mut lines = Vec::new();
     for row in raw.lines() {
@@ -523,10 +558,7 @@ async fn fetch_lyrics(app: AppHandle, state: State<'_, AppState>, track: Track) 
         }
     }
     lines.sort_by_key(|l| l.time_ms);
-    if !lines.is_empty() {
-        state.log(&app, "INFO", "LYRIC", format!("已加载歌词: {} ({} 行)", track.title, lines.len()));
-    }
-    Ok(lines)
+    lines
 }
 
 
@@ -698,10 +730,41 @@ fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[tauri::command]
+fn set_mini_player(window: WebviewWindow, state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    let mut saved = state.main_window_layout.lock().map_err(|e| e.to_string())?;
+    let error = |e: tauri::Error| e.to_string();
+    if enabled && saved.is_none() {
+        let layout = MainWindowLayout {
+            position: window.outer_position().map_err(error)?,
+            size: window.inner_size().map_err(error)?,
+            maximized: window.is_maximized().map_err(error)?,
+        };
+        window.unmaximize().map_err(error)?;
+        window.set_min_size(Some(LogicalSize::new(360, 210))).map_err(error)?;
+        window.set_size(LogicalSize::new(460, 260)).map_err(error)?;
+        window.set_always_on_top(true).map_err(error)?;
+        *saved = Some(layout);
+    } else if !enabled {
+        if let Some(layout) = saved.as_ref() {
+            window.set_always_on_top(false).map_err(error)?;
+            window.set_min_size(Some(LogicalSize::new(1024, 680))).map_err(error)?;
+            window.set_size(layout.size).map_err(error)?;
+            window.set_position(layout.position).map_err(error)?;
+            if layout.maximized {
+                window.maximize().map_err(error)?;
+            }
+            *saved = None;
+        }
+    }
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let client = Client::builder().build().expect("reqwest client");
+            let client = Client::builder().connect_timeout(std::time::Duration::from_secs(10))
+                .read_timeout(std::time::Duration::from_secs(20)).build()?;
             let targets = Arc::new(Mutex::new(HashMap::new()));
             let proxy_state = ProxyState {
                 client: client.clone(),
@@ -720,10 +783,8 @@ pub fn run() {
                 let _ = axum::serve(tokio_listener, router).await;
             });
 
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| PathBuf::from("."));
+            let data_dir = app.path().app_data_dir()?;
+            fs::create_dir_all(&data_dir)?;
 
             let loaded_cookies: HashMap<String, String> = fs::read_to_string(data_dir.join("cookies.json"))
                 .ok()
@@ -737,6 +798,8 @@ pub fn run() {
                 cookies: Arc::new(Mutex::new(loaded_cookies)),
                 logs: Arc::new(Mutex::new(Vec::new())),
                 data_dir,
+                local_library_lock: Mutex::new(()),
+                main_window_layout: Mutex::new(None),
             };
 
             state.log(
@@ -750,8 +813,11 @@ pub fn run() {
 
             // System Tray (Windows 11)
             let show_i = MenuItem::with_id(app, "show", "显示主控制台", true, None::<&str>)?;
+            let previous_i = MenuItem::with_id(app, "previous", "上一首", true, None::<&str>)?;
+            let play_i = MenuItem::with_id(app, "toggle", "播放 / 暂停", true, None::<&str>)?;
+            let next_i = MenuItem::with_id(app, "next", "下一首", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "退出 Fieldnote Music", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&show_i, &previous_i, &play_i, &next_i, &quit_i])?;
 
             if let Some(icon) = app.default_window_icon().cloned() {
                 let _ = TrayIconBuilder::new()
@@ -769,6 +835,9 @@ pub fn run() {
                         }
                         "quit" => {
                             app.exit(0);
+                        }
+                        action @ ("previous" | "toggle" | "next") => {
+                            let _ = app.emit_to("main", "fieldnote-media-action", action);
                         }
                         _ => {}
                     })
@@ -812,7 +881,13 @@ pub fn run() {
             open_login_window,
             capture_login_cookies,
             check_app_update,
-            open_external_url
+            open_external_url,
+            set_mini_player,
+            local_library::pick_local_paths,
+            local_library::local_tracks,
+            local_library::import_local_paths,
+            online_library::bili_favorite_folders,
+            online_library::import_online_playlist
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fieldnote Music Desktop");
