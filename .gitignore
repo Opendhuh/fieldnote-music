@@ -10,3 +10,7 @@
 app/build
 *.keystore
 *.jks
+node_modules/
+dist/
+target/
+*.log

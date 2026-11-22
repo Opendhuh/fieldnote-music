@@ -25,6 +25,7 @@ import {
   Upload,
   Repeat1,
   Shuffle,
+  RefreshCw,
 } from "lucide-react";
 import {
   DiaryEntry,
@@ -42,6 +43,13 @@ import { CalendarView } from "./components/CalendarView";
 import { DiaryView } from "./components/DiaryView";
 
 type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS";
+interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  release_notes: string;
+  download_url: string;
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("LIBRARY");
@@ -80,6 +88,30 @@ export default function App() {
   const [playMode, setPlayMode] = useState<'LIST' | 'SINGLE' | 'SHUFFLE'>('LIST');
   const [backupTip, setBackupTip] = useState('');
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateError, setUpdateError] = useState("");
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateError("");
+    try {
+      const info = await invoke<UpdateInfo>("check_app_update");
+      setUpdateInfo(info);
+    } catch (err) {
+      const msg = String(err);
+      setUpdateError(msg);
+      pushFrontendLog("ERROR", "UPDATE", `检查更新失败: ${msg}`);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleOpenUpdateUrl = (url: string) => {
+    invoke("open_external_url", { url }).catch((err) =>
+      pushFrontendLog("ERROR", "UPDATE", `打开下载链接失败: ${String(err)}`)
+    );
+  };
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -689,7 +721,51 @@ export default function App() {
                     </button>
                   </div>
                 </div>
-
+{/* 应用版本与更新检查 */}
+                <div className="neu-raised rounded-3xl px-5 py-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-bold">应用版本与更新 · APP UPDATE</p>
+                      <p className="font-mono text-[11px] text-neutral-500 mt-0.5">
+                        当前版本 v0.4.0
+                        {updateError && <span className="text-coralSignal"> · {updateError}</span>}
+                        {!updateError && updateInfo && (
+                          updateInfo.has_update ? (
+                            <span className="text-emerald-700 font-bold">
+                              {" "}· 发现新版本 {updateInfo.latest_version}
+                            </span>
+                          ) : (
+                            <span> · 已是最新版本 ({updateInfo.latest_version})</span>
+                          )
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {updateInfo?.has_update && (
+                        <button
+                          onClick={() => handleOpenUpdateUrl(updateInfo.download_url)}
+                          className="bg-limeSignal text-charcoal text-xs font-bold px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 hover:opacity-90"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          下载 {updateInfo.latest_version}
+                        </button>
+                      )}
+                      <button
+                        onClick={handleCheckUpdate}
+                        disabled={checkingUpdate}
+                        className="bg-charcoal text-white text-xs px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+                        {checkingUpdate ? "检查中..." : "检查更新"}
+                      </button>
+                    </div>
+                  </div>
+                  {updateInfo?.has_update && updateInfo.release_notes && (
+                    <div className="neu-pressed rounded-xl p-3 font-mono text-[11px] text-neutral-600 max-h-24 overflow-y-auto whitespace-pre-wrap">
+                      {updateInfo.release_notes}
+                    </div>
+                  )}
+                </div>
                 {/* 实时运行日志与报错终端 */}
                 <div className="flex-1 neu-raised rounded-3xl p-5 flex flex-col min-h-0">
                   <div className="flex items-center justify-between mb-3">
