@@ -1,4 +1,9 @@
-# Fieldnote Music v0.6.7(win11_desktop v0.4.1)
+<img src="https://github.com/user-attachments/assets/160874b4-de3a-441a-b60c-a8a91069add0" width="100%" style="max-width: 1024px; border-radius: 8px;" alt="Fieldnote Music Banner" />
+
+<img src="https://github.com/user-attachments/assets/ed4dc36d-0b2f-4e84-aa88-469f8ae46ad9" width="100%" style="max-width: 1024px; border-radius: 8px;" alt="Fieldnote Music Desktop Preview" />
+
+
+# 🎵 Fieldnote Music v0.6.7 (Windows Desktop v0.4.1)
 
 这次更新重点完善了 Windows 版的本地曲库、歌单和播放体验。Android 版加入了全局自定义背景和更灵活的桌搭模式。
 
@@ -18,6 +23,7 @@
 ## 修复
 
 - 修复 Windows 全屏播放器关闭再打开后五频段山脊波形丢失的问题。返回控制台或切换到迷你播放器时，波形会在播放期间继续记录，重新打开全屏即可看到已录制的历史。
+
 ## Contributors
 - Opendhuh（20％）
 - Gemini (AI Collaborator)（80％）
