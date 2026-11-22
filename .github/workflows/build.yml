@@ -2,9 +2,10 @@ name: Build Fieldnote Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
     tags:
       - 'v*'
+      - '!v*D'
   workflow_dispatch:
 
 permissions:

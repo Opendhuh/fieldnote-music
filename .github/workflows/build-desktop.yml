@@ -7,7 +7,7 @@ on:
       - 'desktop/**'
       - '.github/workflows/build-desktop.yml'
     tags:
-      - 'v*'
+      - 'v*D'
   workflow_dispatch:
 
 permissions:
@@ -41,7 +41,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          $tag = [regex]::Match($env:GITHUB_REF_NAME, '^v(\d+\.\d+\.\d+)D$')
+          if (-not $tag.Success) {
+              throw "Expected a desktop tag like v0.4.2D"
+          }
+          $version = $tag.Groups[1].Value
           Write-Host "Syncing desktop version to $version"
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
           $pkg.version = $version
