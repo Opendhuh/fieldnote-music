@@ -29,7 +29,9 @@ data class FieldnotePalette(
 object FieldnoteColors {
     private var palette by mutableStateOf(buildPalette(ThemePreset.COOL_GRAY, AccentPreset.LIME))
 
-    val CanvasBase: Color get() = palette.canvasBase
+    var hasCustomBg by mutableStateOf(false)
+    val OriginalCanvasBase: Color get() = palette.canvasBase
+    val CanvasBase: Color get() = if (hasCustomBg) Color.Transparent else palette.canvasBase
     val SurfaceRaised: Color get() = palette.surfaceRaised
     val SurfaceRecessed: Color get() = palette.surfaceRecessed
 

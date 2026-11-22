@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
 import com.fieldnote.music.update.ReleaseInfo
 import com.fieldnote.music.update.UpdateCheckResult
 import com.fieldnote.music.update.UpdateManager
@@ -80,6 +81,21 @@ fun SettingsScreen(
     onOpenDiagnostics: () -> Unit
 ) {
     val context = LocalContext.current
+    val bgPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val dest = java.io.File(context.filesDir, "custom_bg_${System.currentTimeMillis()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                // 顺手清理旧背景图省空间
+                appearance.customBgPath?.let { old -> java.io.File(old).delete() }
+                onUpdateAppearance { it.copy(customBgPath = dest.absolutePath) }
+            }
+        }
+    }
     val app = context.applicationContext as FieldnoteApp
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -770,6 +786,85 @@ fun SettingsScreen(
                                                     )
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        // 4. 全局背景图
+                        ThemeAccordionItem(
+                            title = "全局背景图",
+                            subtitle = "CUSTOM WALLPAPER",
+                            currentValue = if (appearance.customBgPath != null) "已启用" else "默认底板",
+                            expanded = expandedThemeMenu == "WALLPAPER",
+                            onToggle = {
+                                expandedThemeMenu = if (expandedThemeMenu == "WALLPAPER") null else "WALLPAPER"
+                            }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    NeuButton(
+                                        onClick = { bgPickerLauncher.launch("image/*") },
+                                        isCharcoal = true,
+                                        cornerRadius = 12.dp,
+                                        modifier = Modifier.weight(1f).height(38.dp)
+                                    ) {
+                                        Text(
+                                            text = if (appearance.customBgPath != null) "更换图片" else "从相册选择",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = FieldnoteColors.ShadowLight
+                                        )
+                                    }
+                                    if (appearance.customBgPath != null) {
+                                        NeuButton(
+                                            onClick = {
+                                                appearance.customBgPath.let { java.io.File(it).delete() }
+                                                onUpdateAppearance { it.copy(customBgPath = null) }
+                                            },
+                                            isCharcoal = false,
+                                            cornerRadius = 12.dp,
+                                            modifier = Modifier.width(88.dp).height(38.dp)
+                                        ) {
+                                            Text(
+                                                text = "恢复默认",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = FieldnoteColors.TextSecondary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (appearance.customBgPath != null) {
+                                    Column {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("模糊度 · BLUR", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextSecondary)
+                                            Text("${appearance.customBgBlur.toInt()} dp", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
+                                        }
+                                        Slider(
+                                            value = appearance.customBgBlur,
+                                            onValueChange = { v -> onUpdateAppearance { it.copy(customBgBlur = v) } },
+                                            valueRange = 0f..30f
+                                        )
+                                    }
+
+                                    Column {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("雾面遮罩 · DIM", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextSecondary)
+                                            Text("${(appearance.customBgDim * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
+                                        }
+                                        Slider(
+                                            value = appearance.customBgDim,
+                                            onValueChange = { v -> onUpdateAppearance { it.copy(customBgDim = v) } },
+                                            valueRange = 0.15f..0.85f
+                                        )
                                     }
                                 }
                             }

@@ -75,7 +75,10 @@ data class AppearanceConfig(
     val coverStyle: CoverStyle = CoverStyle.SQUARE_CASE,
     val autoFallbackToBili: Boolean = true,
     val hapticEnabled: Boolean = true,
-    val showSplashScreen: Boolean = true
+    val showSplashScreen: Boolean = true,
+    val customBgPath: String? = null,
+    val customBgBlur: Float = 16f,
+    val customBgDim: Float = 0.45f
 )
 
 class AppearanceStore(context: Context) {
@@ -97,7 +100,10 @@ class AppearanceStore(context: Context) {
         coverStyle = readEnum("coverStyle", CoverStyle.SQUARE_CASE, CoverStyle.entries),
         autoFallbackToBili = prefs.getBoolean("autoFallbackToBili", true),
         hapticEnabled = prefs.getBoolean("hapticEnabled", true),
-        showSplashScreen = prefs.getBoolean("showSplashScreen", true)
+        showSplashScreen = prefs.getBoolean("showSplashScreen", true),
+        customBgPath = prefs.getString("customBgPath", null),
+        customBgBlur = prefs.getFloat("customBgBlur", 16f),
+        customBgDim = prefs.getFloat("customBgDim", 0.45f)
     )
 
     fun update(transform: (AppearanceConfig) -> AppearanceConfig) {
@@ -113,6 +119,9 @@ class AppearanceStore(context: Context) {
             .putBoolean("autoFallbackToBili", next.autoFallbackToBili)
             .putBoolean("hapticEnabled", next.hapticEnabled)
             .putBoolean("showSplashScreen", next.showSplashScreen)
+            .putString("customBgPath", next.customBgPath)
+            .putFloat("customBgBlur", next.customBgBlur)
+            .putFloat("customBgDim", next.customBgDim)
             .apply()
     }
 }

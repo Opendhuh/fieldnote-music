@@ -3,6 +3,9 @@ package com.fieldnote.music.ui.player
 import android.app.Activity
 import android.content.res.Configuration
 import android.view.WindowManager
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -144,7 +147,7 @@ fun DeskModeScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    NeuCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                         Text(
                             text = curLyric ?: (track?.title ?: "待机中"),
                             style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
@@ -172,6 +175,7 @@ fun DeskModeScreen(
                         seedKey = track?.id ?: "desk",
                         isPlaying = state.isPlaying,
                         progressStyle = appearance.progressStyle,
+                        transparentBg = true,
                         onSeekFraction = { frac -> onSeekTo((state.durationMs * frac).toLong()) }
                     )
                 }
@@ -225,14 +229,22 @@ fun DeskModeScreen(
                         )
                     }
                     if (!curLyric.isNullOrBlank()) {
-                        NeuCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 22.dp,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
                                 text = curLyric,
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 20.sp,
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                        offset = Offset(0f, 2f),
+                                        blurRadius = 8f
+                                    )
+                                ),
                                 color = FieldnoteColors.TextPrimary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
@@ -241,8 +253,14 @@ fun DeskModeScreen(
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = nextLyric,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = FieldnoteColors.TextTertiary,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.45f),
+                                            offset = Offset(0f, 1f),
+                                            blurRadius = 6f
+                                        )
+                                    ),
+                                    color = FieldnoteColors.TextSecondary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -258,6 +276,7 @@ fun DeskModeScreen(
                         seedKey = track?.id ?: "desk",
                         isPlaying = state.isPlaying,
                         progressStyle = appearance.progressStyle,
+                        transparentBg = true,
                         onSeekFraction = { frac -> onSeekTo((state.durationMs * frac).toLong()) }
                     )
                     Row(

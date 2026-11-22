@@ -58,7 +58,8 @@ fun WaveformBar(
     onSeekFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
     barCount: Int = 52,
-    progressStyle: ProgressStyle = ProgressStyle.WAVEFORM
+    progressStyle: ProgressStyle = ProgressStyle.WAVEFORM,
+    transparentBg: Boolean = false
 ) {
     val amplitudes = remember(seedKey, barCount) {
         val hash = seedKey.hashCode()
@@ -199,15 +200,18 @@ fun WaveformBar(
     }
 
     val isDarkLiquid = progressStyle == ProgressStyle.AURORA_LIQUID
-    val containerMod = if (isDarkLiquid) {
-        modifier
+    val containerMod = when {
+        transparentBg -> modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp)
+        isDarkLiquid -> modifier
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFF16181C))
             .padding(horizontal = 12.dp, vertical = 8.dp)
-    } else {
-        modifier
+        else -> modifier
             .fillMaxWidth()
             .height(56.dp)
             .neumorphicPressed(cornerRadius = 14.dp, depth = 3.dp)
