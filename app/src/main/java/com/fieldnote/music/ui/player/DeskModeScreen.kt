@@ -3,6 +3,8 @@ package com.fieldnote.music.ui.player
 import android.app.Activity
 import android.content.res.Configuration
 import android.view.WindowManager
+import com.fieldnote.music.core.ui.AsciiFlowCanvas
+import com.fieldnote.music.core.ui.rememberAsciiBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -82,6 +84,7 @@ fun DeskModeScreen(
         }
     }
 
+    val asciiBitmap = rememberAsciiBitmap(appearance.asciiImagePath)
     var showControls by remember { mutableStateOf(true) }
     val track = state.currentTrack
     val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
@@ -94,16 +97,29 @@ fun DeskModeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(FieldnoteColors.CanvasBase)
-            .lyricPatternBackground(appearance.lyricBgStyle)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { showControls = !showControls }
-            .padding(horizontal = 24.dp, vertical = 18.dp)
+            .background(Color(0xFF0A0B0E))
     ) {
+        // 全屏流动的彩色 ASCII 桌搭画布
+        AsciiFlowCanvas(
+            isPlaying = state.isPlaying,
+            sourceBitmap = asciiBitmap,
+            cellSize = 11.dp,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // 柔和压暗层，保证大号时钟和歌词清晰不刺眼
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { showControls = !showControls }
+                .padding(horizontal = 24.dp, vertical = 18.dp)
+        ) {
         if (isLandscape) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -128,7 +144,7 @@ fun DeskModeScreen(
                             fontWeight = FontWeight.Light,
                             letterSpacing = (-2).sp
                         ),
-                        color = FieldnoteColors.TextPrimary
+                        color = Color.White
                     )
                     if (track != null) {
                         Spacer(Modifier.height(10.dp))
@@ -322,4 +338,4 @@ fun DeskModeScreen(
             }
         }
     }
-}
+}}

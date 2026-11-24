@@ -78,7 +78,8 @@ data class AppearanceConfig(
     val showSplashScreen: Boolean = true,
     val customBgPath: String? = null,
     val customBgBlur: Float = 16f,
-    val customBgDim: Float = 0.45f
+    val customBgDim: Float = 0.45f,
+    val asciiImagePath: String? = null
 )
 
 class AppearanceStore(context: Context) {
@@ -103,7 +104,8 @@ class AppearanceStore(context: Context) {
         showSplashScreen = prefs.getBoolean("showSplashScreen", true),
         customBgPath = prefs.getString("customBgPath", null),
         customBgBlur = prefs.getFloat("customBgBlur", 16f),
-        customBgDim = prefs.getFloat("customBgDim", 0.45f)
+        customBgDim = prefs.getFloat("customBgDim", 0.45f),
+        asciiImagePath = prefs.getString("asciiImagePath", null)
     )
 
     fun update(transform: (AppearanceConfig) -> AppearanceConfig) {
@@ -122,6 +124,7 @@ class AppearanceStore(context: Context) {
             .putString("customBgPath", next.customBgPath)
             .putFloat("customBgBlur", next.customBgBlur)
             .putFloat("customBgDim", next.customBgDim)
+            .putString("asciiImagePath", next.asciiImagePath)
             .apply()
     }
 }

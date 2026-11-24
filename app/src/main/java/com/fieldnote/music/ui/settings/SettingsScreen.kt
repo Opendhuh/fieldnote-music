@@ -96,6 +96,21 @@ fun SettingsScreen(
             }
         }
     }
+    val asciiPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val dest = java.io.File(context.filesDir, "ascii_art_${System.currentTimeMillis()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                appearance.asciiImagePath?.let { old -> java.io.File(old).delete() }
+                onUpdateAppearance { it.copy(asciiImagePath = dest.absolutePath) }
+                Toast.makeText(context, "ASCII 视效图已更新", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val app = context.applicationContext as FieldnoteApp
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -792,13 +807,13 @@ fun SettingsScreen(
                         }
                         // 4. 全局背景图
                         ThemeAccordionItem(
-                            title = "全局背景图",
-                            subtitle = "CUSTOM WALLPAPER",
-                            currentValue = if (appearance.customBgPath != null) "已启用" else "默认底板",
-                            expanded = expandedThemeMenu == "WALLPAPER",
-                            onToggle = {
-                                expandedThemeMenu = if (expandedThemeMenu == "WALLPAPER") null else "WALLPAPER"
-                            }
+                                title = "全局背景图",
+                        subtitle = "CUSTOM WALLPAPER",
+                        currentValue = if (appearance.customBgPath != null) "已启用" else "默认底板",
+                        expanded = expandedThemeMenu == "WALLPAPER",
+                        onToggle = {
+                            expandedThemeMenu = if (expandedThemeMenu == "WALLPAPER") null else "WALLPAPER"
+                        }
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(
@@ -806,7 +821,9 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     NeuButton(
-                                        onClick = { bgPickerLauncher.launch("image/*") },
+                                        onClick = {
+                                            bgPickerLauncher.launch("image/*")
+                                        },
                                         isCharcoal = true,
                                         cornerRadius = 12.dp,
                                         modifier = Modifier.weight(1f).height(38.dp)
@@ -820,7 +837,9 @@ fun SettingsScreen(
                                     if (appearance.customBgPath != null) {
                                         NeuButton(
                                             onClick = {
-                                                appearance.customBgPath.let { java.io.File(it).delete() }
+                                                appearance.customBgPath.let {
+                                                    java.io.File(it).delete()
+                                                }
                                                 onUpdateAppearance { it.copy(customBgPath = null) }
                                             },
                                             isCharcoal = false,
@@ -842,12 +861,26 @@ fun SettingsScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Text("模糊度 · BLUR", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextSecondary)
-                                            Text("${appearance.customBgBlur.toInt()} dp", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
+                                            Text(
+                                                "模糊度 · BLUR",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = FieldnoteColors.TextSecondary
+                                            )
+                                            Text(
+                                                "${appearance.customBgBlur.toInt()} dp",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = FieldnoteColors.TextPrimary
+                                            )
                                         }
                                         Slider(
                                             value = appearance.customBgBlur,
-                                            onValueChange = { v -> onUpdateAppearance { it.copy(customBgBlur = v) } },
+                                            onValueChange = { v ->
+                                                onUpdateAppearance {
+                                                    it.copy(
+                                                        customBgBlur = v
+                                                    )
+                                                }
+                                            },
                                             valueRange = 0f..30f
                                         )
                                     }
@@ -857,14 +890,79 @@ fun SettingsScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Text("雾面遮罩 · DIM", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextSecondary)
-                                            Text("${(appearance.customBgDim * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
+                                            Text(
+                                                "雾面遮罩 · DIM",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = FieldnoteColors.TextSecondary
+                                            )
+                                            Text(
+                                                "${(appearance.customBgDim * 100).toInt()}%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = FieldnoteColors.TextPrimary
+                                            )
                                         }
                                         Slider(
                                             value = appearance.customBgDim,
-                                            onValueChange = { v -> onUpdateAppearance { it.copy(customBgDim = v) } },
+                                            onValueChange = { v ->
+                                                onUpdateAppearance {
+                                                    it.copy(
+                                                        customBgDim = v
+                                                    )
+                                                }
+                                            },
                                             valueRange = 0.15f..0.85f
                                         )
+                                    }
+                                }
+                            }
+                        }// 5. 屏幕视效 · ASCII（主页黑屏与桌搭模式共用）
+                        ThemeAccordionItem(
+                            title = "屏幕视效 · ASCII",
+                            subtitle = "ASCII FLOW CANVAS",
+                            currentValue = if (appearance.asciiImagePath != null) "自定义图片" else "默认草浪",
+                            expanded = expandedThemeMenu == "ASCII",
+                            onToggle = {
+                                expandedThemeMenu = if (expandedThemeMenu == "ASCII") null else "ASCII"
+                            }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "从相册任选一张风景/草地照片，主页黑屏与桌搭模式将同步转化为流动的彩色 ASCII 字符画。",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FieldnoteColors.TextSecondary
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    NeuButton(
+                                        onClick = { asciiPickerLauncher.launch("image/*") },
+                                        isCharcoal = true,
+                                        cornerRadius = 12.dp,
+                                        modifier = Modifier.weight(1f).height(38.dp)
+                                    ) {
+                                        Text(
+                                            text = if (appearance.asciiImagePath != null) "更换 ASCII 图片" else "从相册选图转 ASCII",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = FieldnoteColors.ShadowLight
+                                        )
+                                    }
+                                    if (appearance.asciiImagePath != null) {
+                                        NeuButton(
+                                            onClick = {
+                                                appearance.asciiImagePath.let { java.io.File(it).delete() }
+                                                onUpdateAppearance { it.copy(asciiImagePath = null) }
+                                            },
+                                            isCharcoal = false,
+                                            cornerRadius = 12.dp,
+                                            modifier = Modifier.width(88.dp).height(38.dp)
+                                        ) {
+                                            Text(
+                                                text = "恢复默认",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = FieldnoteColors.TextSecondary
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -922,6 +1020,7 @@ fun SettingsScreen(
                             onSelect = { v -> onUpdateAppearance { it.copy(lyricBgStyle = v) } }
                         )
                     }
+
                 }
 
                 SettingsSection.PROGRESS -> {

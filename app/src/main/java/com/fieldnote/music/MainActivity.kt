@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+
 import com.fieldnote.music.core.log.FieldnoteLogger
 import com.fieldnote.music.core.log.LogLevel
 import com.fieldnote.music.core.theme.*
@@ -448,7 +449,12 @@ class MainActivity : ComponentActivity() {
                                         localImportStatus = null
                                         showLocalImport = true
                                     },
-                                    onOpenAccounts = { currentTab = MainTab.ACCOUNTS }
+                                    onOpenAccounts = { currentTab = MainTab.ACCOUNTS },
+                                    onOpenPlayer = { showNowPlaying = true },
+                                    onTogglePlayPause = { player.togglePlayPause() },
+                                    onPrevious = { player.playPrevious() },
+                                    onNext = { player.playNext() },
+                                    asciiImagePath = appearance.asciiImagePath
                                 )
 
                                 MainTab.CALENDAR -> CalendarScreen(

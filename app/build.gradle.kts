@@ -14,8 +14,8 @@ android {
         applicationId = "com.fieldnote.music"
         minSdk = 29
         targetSdk = 35
-        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 98
-        versionName = System.getenv("APP_VERSION_NAME")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.6.7-dev"
+        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 99
+        versionName = System.getenv("APP_VERSION_NAME")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.6.8-dev"
     }
 
     signingConfigs {
