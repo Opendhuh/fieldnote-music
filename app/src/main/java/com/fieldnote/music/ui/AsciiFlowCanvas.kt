@@ -2,25 +2,27 @@ package com.fieldnote.music.core.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Typeface
-import androidx.compose.foundation.Canvas
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import dev.asciicover.AsciiCoverView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * MK-I 动态彩色 ASCII 流场画布
- * - 默认内置「风吹草浪」自然光影预设
- * - 支持传入任意 Bitmap，将静态图实时转为会随风流动的彩色 ASCII
- * - 放歌时风速轻快，暂停时自动切换为柔和微风
+ * MK-I GPU 加速动态 ASCII 流场画布（基于 OpenGL ES 2.0 AsciiCoverView）
+ * - 未选图时内置酸橙绿/深翠绿渐变底图，保证随时有流动质感
+ * - 播放时流场活跃，暂停时自动降速为微风
  */
 @Composable
 fun AsciiFlowCanvas(
@@ -29,96 +31,88 @@ fun AsciiFlowCanvas(
     sourceBitmap: Bitmap? = null,
     cellSize: Dp = 10.dp
 ) {
-    var phase by remember { mutableFloatStateOf(0f) }
-    val currentIsPlaying by rememberUpdatedState(isPlaying)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val defaultBitmap = remember { createDefaultFlowBitmap() }
 
-    // 平滑推进风场时间，播放/暂停切换时不会跳帧
-    LaunchedEffect(Unit) {
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceAtMost(0.05f)
-                    val speed = if (currentIsPlaying) 1.45f else 0.38f
-                    phase += dt * speed
-                }
-                lastNanos = frameNanos
+    // 确保传入 AsciiCoverView 的一定是未回收的软件位图（ARGB_8888）
+    val safeBitmap = remember(sourceBitmap) {
+        when {
+            sourceBitmap == null || sourceBitmap.isRecycled -> defaultBitmap
+            Build.VERSION.SDK_INT >= 26 && sourceBitmap.config == Bitmap.Config.HARDWARE -> {
+                sourceBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: defaultBitmap
+            }
+            else -> sourceBitmap
+        }
+    }
+
+    // 根据 cellSize 粗略换算列数（64..256）
+    val columns = remember(cellSize) {
+        (960f / cellSize.value.coerceAtLeast(4f)).toInt().coerceIn(64, 160)
+    }
+
+    var coverView by remember { mutableStateOf<AsciiCoverView?>(null) }
+
+    // 同步 Activity / 页面生命周期，防止切后台空转或黑屏
+    DisposableEffect(lifecycleOwner, coverView) {
+        val view = coverView
+        if (view != null && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            view.onResume()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> view?.onResume()
+                Lifecycle.Event.ON_PAUSE -> view?.onPause()
+                else -> Unit
             }
         }
-    }
-
-    val textPaint = remember {
-        Paint().apply {
-            isAntiAlias = true
-            typeface = Typeface.MONOSPACE
-            textAlign = Paint.Align.CENTER
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            view?.onPause()
         }
     }
 
-    val ramp = " .,:;-=+*#%@"
-
-    Canvas(modifier = modifier) {
-        val stepPx = cellSize.toPx().coerceAtLeast(16f)
-        val cols = (size.width / (stepPx * 0.72f)).toInt().coerceAtLeast(1)
-        val rows = (size.height / stepPx).toInt().coerceAtLeast(1)
-
-        textPaint.textSize = stepPx * 0.92f
-        val fontMetrics = textPaint.fontMetrics
-        val baselineOffset = -(fontMetrics.ascent + fontMetrics.descent) / 2f
-
-        val colWidth = size.width / cols
-        val rowHeight = size.height / rows
-        val t = phase
-
-        val native = drawContext.canvas.nativeCanvas
-        val bmp = sourceBitmap
-
-        for (r in 0 until rows) {
-            val ny = r.toFloat() / rows
-            val centerY = r * rowHeight + rowHeight / 2f + baselineOffset
-
-            for (c in 0 until cols) {
-                val nx = c.toFloat() / cols
-                val centerX = c * colWidth + colWidth / 2f
-
-                val wave1 = sin(nx * 5.8f - t * 1.6f + ny * 2.4f)
-                val wave2 = cos(nx * 3.1f + ny * 4.5f - t * 1.1f)
-                val gust = sin((nx + ny) * 2.2f - t * 0.7f)
-                val wind = (wave1 * 0.50f + wave2 * 0.32f + gust * 0.18f)
-
-                val lum: Float
-                val rgb: Int
-
-                if (bmp != null && !bmp.isRecycled) {
-                    val sampleX = ((nx + wind * 0.015f).coerceIn(0f, 0.999f) * bmp.width).toInt()
-                    val sampleY = ((ny + wave2 * 0.01f).coerceIn(0f, 0.999f) * bmp.height).toInt()
-                    val pixel = bmp.getPixel(sampleX, sampleY)
-                    val red = AndroidColor.red(pixel)
-                    val green = AndroidColor.green(pixel)
-                    val blue = AndroidColor.blue(pixel)
-                    val baseLum = (0.299f * red + 0.587f * green + 0.114f * blue) / 255f
-                    lum = (baseLum + wind * 0.12f).coerceIn(0f, 1f)
-                    rgb = pixel
-                } else {
-                    val ridge = (wind * 0.5f + 0.5f).coerceIn(0f, 1f)
-                    lum = (ridge * 0.78f + ny * 0.22f).coerceIn(0.08f, 1f)
-
-                    val red = (28 + ridge * ridge * 195 + ny * 18).toInt().coerceIn(0, 255)
-                    val green = (92 + ridge * 148 + ny * 15).toInt().coerceIn(0, 255)
-                    val blue = (38 + (1f - ridge) * 42).toInt().coerceIn(0, 255)
-                    rgb = AndroidColor.rgb(red, green, blue)
-                }
-
-                val charIdx = (lum * (ramp.length - 1)).toInt().coerceIn(0, ramp.length - 1)
-                val ch = ramp[charIdx]
-                if (ch != ' ') {
-                    textPaint.color = rgb
-                    textPaint.alpha = (115 + lum * 140).toInt().coerceIn(80, 255)
-                    native.drawText(ch.toString(), centerX, centerY, textPaint)
-                }
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            AsciiCoverView(context).apply {
+                setColumns(columns)
+                setPaper(0.55f)
+                setExposure(0.92f)
+                setMotion(if (isPlaying) 0.65f else 0.22f)
+                setCover(safeBitmap)
+                coverView = this
             }
+        },
+        update = { view ->
+            view.setColumns(columns)
+            view.setMotion(if (isPlaying) 0.65f else 0.22f)
+            view.setCover(safeBitmap)
         }
+    )
+}
+
+/**
+ * 未选自定义图片时的默认流场底图（酸橙绿 -> 深翠绿 -> 暖琥珀微光）
+ */
+private fun createDefaultFlowBitmap(): Bitmap {
+    val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, 0f, 128f, 128f,
+            intArrayOf(
+                0xFF16301C.toInt(),
+                0xFF5FA824.toInt(),
+                0xFFC8FF2E.toInt(),
+                0xFF224228.toInt()
+            ),
+            floatArrayOf(0f, 0.38f, 0.68f, 1f),
+            Shader.TileMode.CLAMP
+        )
     }
+    canvas.drawRect(0f, 0f, 128f, 128f, paint)
+    return bmp
 }
 
 @Composable
@@ -133,9 +127,10 @@ fun rememberAsciiBitmap(path: String?): Bitmap? {
                     BitmapFactory.decodeFile(path, opts)
                     val maxDim = maxOf(opts.outWidth, opts.outHeight)
                     var sample = 1
-                    while (maxDim / sample > 240) sample *= 2
+                    while (maxDim / sample > 512) sample *= 2
                     BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
                         inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
                     })
                 }.getOrNull()
             }

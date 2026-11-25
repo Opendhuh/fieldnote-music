@@ -46,7 +46,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -146,7 +145,7 @@ fun HomeScreen(
             }
         }
 
-        // 2. 拉高版嵌入式黑屏主控台（预留 ASCII 艺术画布） + 紧贴底部的 3 颗机械控制键
+        // 2. 加高版嵌入式黑屏主控台（ASCII 艺术画布） + 紧贴底部的 3 颗机械控制键
         item {
             val current = playbackState.currentTrack
             val progress = if (playbackState.durationMs > 0L) {
@@ -158,7 +157,7 @@ fun HomeScreen(
                     cornerRadius = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(172.dp)
+                        .height(228.dp)
                         .clickable { onOpenPlayer() }
                 ) {
                     // 底层：流动的彩色 ASCII 画布（直接同步设置里选的图片）
@@ -176,8 +175,8 @@ fun HomeScreen(
                             .background(
                                 Brush.verticalGradient(
                                     0.0f to Mk1ScreenBlack.copy(alpha = 0.72f),
-                                    0.28f to Color.Transparent,
-                                    0.62f to Color.Transparent,
+                                    0.25f to Color.Transparent,
+                                    0.65f to Color.Transparent,
                                     1.0f to Mk1ScreenBlack.copy(alpha = 0.88f)
                                 )
                             )
@@ -307,83 +306,7 @@ fun HomeScreen(
             }
         }
 
-        // 3. 扁平双联功能键（本地扫描 + 导入歌单）
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TactileKey(
-                    onClick = onImportLocalClick,
-                    cornerRadius = 9.dp,
-                    modifier = Modifier.weight(1f).height(42.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            LedIndicator(color = FieldnoteColors.AccentLime, isActive = true, size = 6.dp)
-                            Text(
-                                text = "本地扫描",
-                                fontFamily = SansFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = FieldnoteColors.TextPrimary
-                            )
-                        }
-                        Text(
-                            text = "LOCAL",
-                            fontFamily = MonoFont,
-                            fontSize = 9.sp,
-                            color = FieldnoteColors.TextTertiary
-                        )
-                    }
-                }
-
-                TactileKey(
-                    onClick = onImportPlaylistClick,
-                    cornerRadius = 9.dp,
-                    modifier = Modifier.weight(1f).height(42.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            LedIndicator(color = FieldnoteColors.AccentLime, isActive = true, size = 6.dp)
-                            Text(
-                                text = "导入歌单",
-                                fontFamily = SansFont,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = FieldnoteColors.TextPrimary
-                            )
-                        }
-                        Text(
-                            text = "IMPORT",
-                            fontFamily = MonoFont,
-                            fontSize = 9.sp,
-                            color = FieldnoteColors.TextTertiary
-                        )
-                    }
-                }
-            }
-        }
-
-        // 4. 音乐合集区（标题 + 右侧「+ 新建」小键帽 + 横向合集卡槽）
+        // 3. 音乐合集区（标题 + 右侧「导入歌单」「+ 新建」并排小键帽 + 横向合集卡槽）
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -399,26 +322,54 @@ fun HomeScreen(
                         letterSpacing = 0.8.sp,
                         color = FieldnoteColors.TextSecondary
                     )
-                    TactileKey(
-                        onClick = onCreatePlaylistClick,
-                        cornerRadius = 7.dp,
-                        modifier = Modifier.height(28.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        TactileKey(
+                            onClick = onImportPlaylistClick,
+                            cornerRadius = 7.dp,
+                            modifier = Modifier.height(28.dp)
                         ) {
-                            LedIndicator(color = Mk1LedOrange, isActive = true, size = 5.dp)
-                            Text(
-                                text = "+ 新建",
-                                fontFamily = SansFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                color = FieldnoteColors.TextPrimary
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                LedIndicator(color = FieldnoteColors.AccentLime, isActive = true, size = 5.dp)
+                                Text(
+                                    text = "导入歌单",
+                                    fontFamily = SansFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = FieldnoteColors.TextPrimary
+                                )
+                            }
+                        }
+
+                        TactileKey(
+                            onClick = onCreatePlaylistClick,
+                            cornerRadius = 7.dp,
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                LedIndicator(color = Mk1LedOrange, isActive = true, size = 5.dp)
+                                Text(
+                                    text = "+ 新建",
+                                    fontFamily = SansFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = FieldnoteColors.TextPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -473,7 +424,7 @@ fun HomeScreen(
             }
         }
 
-        // 5. 音源过滤档位条
+        // 4. 音源过滤档位条
         item {
             val filters = listOf(
                 null to "全部",
@@ -515,7 +466,7 @@ fun HomeScreen(
             }
         }
 
-        // 6. 检索结果面板（顶行嵌入紧凑型搜索框）
+        // 5. 检索结果面板（顶行嵌入紧凑型搜索框；切到「本地」时在搜索框边上显示本地扫描）
         item {
             val filtered = tracks.filter { selectedFilter == null || it.source == selectedFilter }
             HardwarePanel(
@@ -525,7 +476,7 @@ fun HomeScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
@@ -548,11 +499,41 @@ fun HomeScreen(
                             )
                         }
 
-                        // 紧凑型内陷搜索框（支持任意长度输入）
+                        // 仅在「本地」选项卡时，在搜索框左侧显示紧凑的本地扫描键
+                        if (selectedFilter == SourceType.LOCAL) {
+                            TactileKey(
+                                onClick = onImportLocalClick,
+                                cornerRadius = 8.dp,
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    LedIndicator(
+                                        color = FieldnoteColors.AccentLime,
+                                        isActive = true,
+                                        size = 5.dp
+                                    )
+                                    Text(
+                                        text = "扫描",
+                                        fontFamily = SansFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = FieldnoteColors.TextPrimary
+                                    )
+                                }
+                            }
+                        }
+
+                        // 自适应宽度的紧凑型内陷搜索框
                         val searchShape = RoundedCornerShape(8.dp)
                         Row(
                             modifier = Modifier
-                                .width(196.dp)
+                                .weight(1f)
                                 .height(34.dp)
                                 .clip(searchShape)
                                 .background(recessedBg)
@@ -608,7 +589,13 @@ fun HomeScreen(
 
                     if (filtered.isEmpty()) {
                         Text(
-                            text = if (isSearching) "正在聚合检索全端与本地曲库..." else "在右上角输入歌名搜索，支持三端在线与本地曲库聚合播放",
+                            text = if (isSearching) {
+                                "正在聚合检索全端与本地曲库..."
+                            } else if (selectedFilter == SourceType.LOCAL) {
+                                "点击上方「扫描」导入手机本地音乐，或在搜索框内检索"
+                            } else {
+                                "在右上角输入歌名搜索，支持三端在线与本地曲库聚合播放"
+                            },
                             fontFamily = SansFont,
                             fontSize = 12.sp,
                             color = FieldnoteColors.TextTertiary,

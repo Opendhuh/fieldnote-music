@@ -6,6 +6,15 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToInt
+import androidx.compose.ui.draw.drawWithCache
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -514,35 +523,269 @@ class MainActivity : ComponentActivity() {
                                     .padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                playbackState.currentTrack?.let { current ->
-                                    GlobalMiniPlayer(
-                                        track = current,
-                                        state = playbackState,
-                                        onClick = { showNowPlaying = true },
-                                        onTogglePlayPause = { player.togglePlayPause() }
-                                    )
+                                // 主页已有顶部黑屏主控台，只在其他页面显示底部迷你播放条
+                                if (currentTab != MainTab.HOME) {
+                                    playbackState.currentTrack?.let { current ->
+                                        GlobalMiniPlayer(
+                                            track = current,
+                                            state = playbackState,
+                                            onClick = { showNowPlaying = true },
+                                            onTogglePlayPause = { player.togglePlayPause() }
+                                        )
+                                    }
                                 }
 
-                                Row(
+                                // MK-I 工业风绕边发光滑块底栏（支持实时拖动 + Blur 12 + Screen 泛光）
+                                val isDark = FieldnoteColors.IsDark
+                                val dockBg = if (isDark) androidx.compose.ui.graphics.Color(0xFF0A0B0E) else androidx.compose.ui.graphics.Color(0xFFE8ECF1)
+                                val dockBorder = if (isDark) androidx.compose.ui.graphics.Color(0xFF232730) else androidx.compose.ui.graphics.Color(0xFFD2D8E0)
+                                val sliderBg = if (isDark) androidx.compose.ui.graphics.Color(0xFF1A1D24) else androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+                                val activeTextColor = if (isDark) androidx.compose.ui.graphics.Color(0xFFFFFFFF) else androidx.compose.ui.graphics.Color(0xFF141619)
+                                val inactiveTextColor = if (isDark) androidx.compose.ui.graphics.Color(0xFF6B7280) else androidx.compose.ui.graphics.Color(0xFF7B8494)
+
+                                val tabs = MainTab.entries
+                                val activeIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
+                                val density = androidx.compose.ui.platform.LocalDensity.current
+
+                                // 4 阶渐变色：酸橙绿 -> 黄绿 -> 琥珀 -> 暖橙
+                                val stageColors = listOf(
+                                    androidx.compose.ui.graphics.Color(0xFFC8FF2E),
+                                    androidx.compose.ui.graphics.Color(0xFFE8E62E),
+                                    androidx.compose.ui.graphics.Color(0xFFFFAE2B),
+                                    androidx.compose.ui.graphics.Color(0xFFFF6B2B)
+                                )
+
+                                var isDragging by remember { mutableStateOf(false) }
+                                var dragPreviewIndex by remember { mutableStateOf(activeIndex) }
+                                val displayIndex = if (isDragging) dragPreviewIndex else activeIndex
+                                val edgeTracker = remember {
+                                    object {
+                                        var lastOffset = -1f
+                                        var edgePos = 0.875f
+                                        var dir = 1f
+                                        var speed = 0.35f
+                                        fun randomize() {
+                                            dir = if (kotlin.random.Random.nextBoolean()) 1f else -1f
+                                            speed = 0.28f + kotlin.random.Random.nextFloat() * 0.32f
+                                        }
+                                    }
+                                }
+
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .neumorphicPressed(cornerRadius = 18.dp, depth = 2.dp)
-                                        .padding(6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(dockBorder)
+                                        .padding(1.dp)
                                 ) {
-                                    MainTab.entries.forEach { tab ->
-                                        val active = currentTab == tab
-                                        NeuButton(
-                                            onClick = { currentTab = tab },
-                                            isCharcoal = active,
-                                            cornerRadius = 14.dp,
-                                            modifier = Modifier.weight(1f).height(38.dp)
+                                    @Suppress("UnusedBoxWithConstraintsScope")
+                                    BoxWithConstraints(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(54.dp)
+                                            .clip(RoundedCornerShape(15.dp))
+                                            .background(dockBg)
+                                            .padding(4.dp)
+                                    ) {
+                                        val tabWidth = maxWidth / tabs.size
+                                        val tabWidthPx = with(density) { tabWidth.toPx() }
+                                        val maxOffsetPx = tabWidthPx * (tabs.size - 1)
+                                        val offsetAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+
+                                        // 点击切换或松手吸附时，平滑弹簧过渡到目标槽位
+                                        LaunchedEffect(activeIndex, tabWidthPx, isDragging) {
+                                            if (!isDragging && tabWidthPx > 0f) {
+                                                offsetAnim.animateTo(
+                                                    targetValue = tabWidthPx * activeIndex,
+                                                    animationSpec = androidx.compose.animation.core.spring(
+                                                        dampingRatio = 0.82f,
+                                                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                                                    )
+                                                )
+                                            }
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .pointerInput(tabWidthPx) {
+                                                    detectHorizontalDragGestures(
+                                                        onDragStart = {
+                                                            isDragging = true
+                                                            dragPreviewIndex = activeIndex
+                                                            edgeTracker.randomize()
+                                                        },
+                                                        onHorizontalDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            val nextPx = (offsetAnim.value + dragAmount).coerceIn(0f, maxOffsetPx)
+                                                            scope.launch { offsetAnim.snapTo(nextPx) }
+                                                            if (tabWidthPx > 0f) {
+                                                                dragPreviewIndex = (nextPx / tabWidthPx)
+                                                                    .roundToInt()
+                                                                    .coerceIn(0, tabs.lastIndex)
+                                                            }
+                                                        },
+                                                        onDragEnd = {
+                                                            val targetIdx = if (tabWidthPx > 0f) {
+                                                                (offsetAnim.value / tabWidthPx)
+                                                                    .roundToInt()
+                                                                    .coerceIn(0, tabs.lastIndex)
+                                                            } else activeIndex
+                                                            currentTab = tabs[targetIdx]
+                                                            isDragging = false
+                                                        },
+                                                        onDragCancel = {
+                                                            isDragging = false
+                                                        }
+                                                    )
+                                                }
                                         ) {
-                                            Text(
-                                                text = tab.label,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (active) FieldnoteColors.ShadowLight else FieldnoteColors.TextSecondary
+                                            // 实体滑钮 + Blur 12 泛光绕边灯带
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset {
+                                                        androidx.compose.ui.unit.IntOffset(
+                                                            x = offsetAnim.value.roundToInt(),
+                                                            y = 0
+                                                        )
+                                                    }
+                                                    .width(tabWidth)
+                                                    .fillMaxHeight()
+                                                    .drawWithCache {
+                                                        val cornerPx = 11.dp.toPx()
+                                                        val inset = 1.dp.toPx()
+                                                        val borderPath = androidx.compose.ui.graphics.Path().apply {
+                                                            addRoundRect(
+                                                                androidx.compose.ui.geometry.RoundRect(
+                                                                    left = inset,
+                                                                    top = inset,
+                                                                    right = size.width - inset,
+                                                                    bottom = size.height - inset,
+                                                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx, cornerPx)
+                                                                )
+                                                            )
+                                                        }
+                                                        val pm = androidx.compose.ui.graphics.PathMeasure().apply {
+                                                            setPath(borderPath, true)
+                                                        }
+                                                        val totalLen = pm.length
+                                                        val glowPath = androidx.compose.ui.graphics.Path()
+
+                                                        // Blur 12 + Screen（深色模式）/ SrcOver（浅色模式）外发光画笔
+                                                        val bloomPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                                            style = android.graphics.Paint.Style.STROKE
+                                                            strokeWidth = 6.dp.toPx()
+                                                            strokeCap = android.graphics.Paint.Cap.ROUND
+                                                            maskFilter = android.graphics.BlurMaskFilter(
+                                                                12.dp.toPx(),
+                                                                android.graphics.BlurMaskFilter.Blur.NORMAL
+                                                            )
+                                                            if (isDark) {
+                                                                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
+                                                            }
+                                                        }
+                                                        val coreStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                                                            width = 2.4.dp.toPx(),
+                                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                                        )
+
+                                                        onDrawBehind {
+                                                            // 根据滑钮实时位置插值计算多阶渐变色
+                                                            val frac = if (tabWidthPx > 0f) {
+                                                                (offsetAnim.value / tabWidthPx).coerceIn(0f, (tabs.size - 1).toFloat())
+                                                            } else activeIndex.toFloat()
+                                                            val lowIdx = frac.toInt().coerceIn(0, stageColors.lastIndex)
+                                                            val highIdx = (lowIdx + 1).coerceIn(0, stageColors.lastIndex)
+                                                            val currentGlowColor = androidx.compose.ui.graphics.lerp(
+                                                                stageColors[lowIdx],
+                                                                stageColors[highIdx],
+                                                                frac - lowIdx
+                                                            )
+
+                                                            val currentOffset = offsetAnim.value
+                                                            if (edgeTracker.lastOffset < 0f) {
+                                                                edgeTracker.lastOffset = currentOffset
+                                                            }
+                                                            val deltaPx = kotlin.math.abs(currentOffset - edgeTracker.lastOffset)
+                                                            edgeTracker.lastOffset = currentOffset
+                                                            if (tabWidthPx > 0f && deltaPx > 0.01f) {
+                                                                edgeTracker.edgePos += (deltaPx / tabWidthPx) * edgeTracker.dir * edgeTracker.speed
+                                                            }
+                                                            val currentEdgePos = edgeTracker.edgePos
+                                                            if (totalLen > 0f) {
+                                                                val segLen = totalLen * 0.26f
+                                                                val centerDist = (((currentEdgePos % 1f) + 1f) % 1f) * totalLen
+                                                                val startDist = centerDist - segLen / 2f
+                                                                val endDist = centerDist + segLen / 2f
+
+                                                                glowPath.reset()
+                                                                if (startDist < 0f) {
+                                                                    pm.getSegment(totalLen + startDist, totalLen, glowPath, true)
+                                                                    pm.getSegment(0f, endDist, glowPath, true)
+                                                                } else if (endDist > totalLen) {
+                                                                    pm.getSegment(startDist, totalLen, glowPath, true)
+                                                                    pm.getSegment(0f, endDist - totalLen, glowPath, true)
+                                                                } else {
+                                                                    pm.getSegment(startDist, endDist, glowPath, true)
+                                                                }
+
+                                                                // 1. Blur 12 柔和泛光层
+                                                                bloomPaint.color = currentGlowColor.copy(alpha = if (isDark) 0.92f else 0.72f).toArgb()
+                                                                drawIntoCanvas { canvas ->
+                                                                    canvas.nativeCanvas.drawPath(glowPath.asAndroidPath(), bloomPaint)
+                                                                }
+                                                                // 2. 实体滑钮本体
+                                                                drawRoundRect(
+                                                                    color = sliderBg,
+                                                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx, cornerPx)
+                                                                )
+                                                                // 3. 紧贴边缘的高亮灯带核心
+                                                                drawPath(path = glowPath, color = currentGlowColor, style = coreStroke)
+                                                            }
+                                                        }
+                                                    }
                                             )
+
+                                            // 四个文字触控区（中文 + 英文代号）
+                                            Row(modifier = Modifier.fillMaxSize()) {
+                                                tabs.forEachIndexed { idx, tab ->
+                                                    val active = displayIndex == idx
+                                                    val subTag = when (tab) {
+                                                        MainTab.HOME -> "LIB"
+                                                        MainTab.CALENDAR -> "CAL"
+                                                        MainTab.ACCOUNTS -> "SRC"
+                                                        MainTab.SETTINGS -> "SET"
+                                                    }
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .fillMaxHeight()
+                                                            .clip(RoundedCornerShape(11.dp))
+                                                            .clickable {
+                                                                if (currentTab != tab) {
+                                                                    edgeTracker.randomize()
+                                                                    currentTab = tab
+                                                                }
+                                                            },
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Text(
+                                                            text = tab.label,
+                                                            fontFamily = SansFont,
+                                                            fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = if (active) activeTextColor else inactiveTextColor
+                                                        )
+                                                        Text(
+                                                            text = subTag,
+                                                            fontFamily = MonoFont,
+                                                            fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                                            color = if (active) activeTextColor.copy(alpha = 0.7f) else inactiveTextColor.copy(alpha = 0.65f)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
