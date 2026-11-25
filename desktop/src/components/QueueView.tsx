@@ -3,6 +3,7 @@ import { Maximize2, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward
 import { Track, formatMs } from "../types";
 import { PlayerProgress, Appearance } from "./AppearanceSettings";
 import { PlayerArtwork } from "./PlayerArtwork";
+import { DotMatrixTime } from "./DotMatrixTime";
 
 interface QueueProps {
   queue: Track[];
@@ -45,6 +46,7 @@ interface CompactProps {
   queue: React.ReactNode;
   onExpand: () => void;
   onRestore: () => void;
+  onDesk: () => void;
   onPrevious: () => void;
   onToggle: () => void;
   onNext: () => void;
@@ -68,6 +70,7 @@ export function CompactPlayer(props: CompactProps) {
           <h1 className="font-bold text-sm truncate">{props.track?.title ?? "等待播放"}</h1>
           {props.track && <p className="text-xs text-neutral-500 truncate">{props.track.artist}</p>}
         </div>
+        <button type="button" className="fn-button" disabled={props.windowChanging} onClick={props.onDesk}>桌搭</button>
         <button className="fn-button" aria-expanded={props.expanded} onClick={props.onExpand}>队列</button>
         <button className="fn-icon" title={controlsLabel} aria-label={controlsLabel} aria-expanded={showControls}
           aria-controls="mini-player-controls" onClick={() => setShowControls((shown) => !shown)}><SlidersHorizontal size={15} /></button>
@@ -86,13 +89,13 @@ export function CompactPlayer(props: CompactProps) {
         </div>
       )}
       <div className="fn-mini-progress rounded-lg px-2 flex items-center gap-2 shrink-0">
-        <span className="text-xs font-mono relative">{formatMs(props.position)}</span>
+        <DotMatrixTime value={formatMs(props.position)} />
         <div className="flex-1 relative min-w-0">
           <PlayerProgress appearance={props.appearance} seedKey={props.track?.id ?? "idle"}
             progress={progress} isPlaying={props.isPlaying}
             onSeek={(part) => props.onSeek(part * props.duration)} />
         </div>
-        <span className="text-xs font-mono relative">{formatMs(props.duration)}</span>
+        <DotMatrixTime value={formatMs(props.duration)} />
       </div>
       {showControls && (
         <div id="mini-player-controls" className="flex items-center justify-center gap-3 shrink-0">

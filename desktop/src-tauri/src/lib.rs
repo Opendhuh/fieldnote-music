@@ -760,6 +760,13 @@ fn set_mini_player(window: WebviewWindow, state: State<'_, AppState>, enabled: b
     Ok(())
 }
 
+#[tauri::command]
+fn set_desk_immersive(window: WebviewWindow, enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    window.set_shadow(!enabled).map_err(|e| e.to_string())?;
+    window.set_decorations(!enabled).map_err(|e| e.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -883,6 +890,7 @@ pub fn run() {
             check_app_update,
             open_external_url,
             set_mini_player,
+            set_desk_immersive,
             local_library::pick_local_paths,
             local_library::local_tracks,
             local_library::import_local_paths,

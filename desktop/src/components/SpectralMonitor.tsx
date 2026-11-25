@@ -16,7 +16,6 @@ interface Props {
   activeLyricIdx: number;
   ridgelineRef: React.RefObject<RidgelineHistory>;
   onClose: () => void;
-  onOpenDesk: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -26,77 +25,67 @@ interface Props {
 
 const BAND_LABELS = ["SUB", "BASS", "MID", "HIGH-M", "TREBLE"];
 
-export const SpectralMonitor: React.FC<Props> = ({
-  track,
-  cover,
-  isPlaying,
-  positionMs,
-  durationMs,
-  lyrics,
-  activeLyricIdx,
-  ridgelineRef,
-  onClose,
-  onOpenDesk,
-  onTogglePlay,
-  onPrev,
-  onNext,
-  onSeek,
-  onSliceLyric,
-}) => {
+export function SpectralRidgeline({ trackId, isPlaying, progress, ridgelineRef, compact = false, onSeek }: {
+  trackId?: string;
+  isPlaying: boolean;
+  progress: number;
+  ridgelineRef: React.RefObject<RidgelineHistory>;
+  compact?: boolean;
+  onSeek?: (fraction: number) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const progress = durationMs > 0 ? Math.max(0, Math.min(1, positionMs / durationMs)) : 0;
+  const leftPad = compact ? 32 : 42;
+  const rightPad = 10;
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const style = getComputedStyle(canvas);
+    const ink = style.color;
+    const accent = style.getPropertyValue("--fn-accent").trim() || "#D4F542";
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
     let rafId = 0;
 
     const draw = () => {
       const terrain = ridgelineRef.current;
-      if (!terrain) return;
-      const dpr = window.devicePixelRatio || 1;
-      const rect = canvas.getBoundingClientRect();
-      const tw = Math.max(1, Math.floor(rect.width * dpr));
-      const th = Math.max(1, Math.floor(rect.height * dpr));
-      if (canvas.width !== tw || canvas.height !== th) {
-        canvas.width = tw;
-        canvas.height = th;
-      }
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
+      if (!terrain || width < 1 || height < 1) return;
 
       const bucketIdx = ridgelineBin(progress);
 
       ctx.save();
       ctx.scale(dpr, dpr);
-      const w = rect.width;
-      const h = rect.height;
+      const w = width;
+      const h = height;
       ctx.clearRect(0, 0, w, h);
 
-      const leftPad = 42;
-      const rightPad = 10;
       const plotW = Math.max(1, w - leftPad - rightPad);
       const cursorX = leftPad + progress * plotW;
-      const topPad = 20;
-      const bottomPad = 24;
-      const rowStep = (h - topPad - bottomPad) / 5;
+      const topPad = compact ? 6 : 20;
+      const bottomPad = compact ? 10 : 24;
+      const rowStep = Math.max(1, (h - topPad - bottomPad) / 5);
 
       for (let t = 0; t < 5; t++) {
         const baseY = topPad + (t + 0.85) * rowStep;
         const arr = terrain[t];
 
         // Band label on the left
-        ctx.font = "10px 'Share Tech Mono', monospace";
-        ctx.fillStyle = "rgba(28, 29, 31, 0.45)";
+        ctx.font = `${compact ? 8 : 10}px 'Share Tech Mono', monospace`;
+        ctx.fillStyle = ink;
+        ctx.globalAlpha = 0.68;
         ctx.fillText(BAND_LABELS[t], 4, baseY - 2);
 
         // Unplayed mechanical baseline to the right
         ctx.beginPath();
         ctx.moveTo(leftPad, baseY);
         ctx.lineTo(leftPad + plotW, baseY);
-        ctx.strokeStyle = "rgba(28, 29, 31, 0.14)";
+        ctx.strokeStyle = ink;
+        ctx.globalAlpha = 0.22;
         ctx.lineWidth = 1;
         ctx.stroke();
+        ctx.globalAlpha = 1;
 
         // Recorded seismograph ridgeline up to bucketIdx
         if (bucketIdx > 0 || arr[0] > 0) {
@@ -116,52 +105,92 @@ export const SpectralMonitor: React.FC<Props> = ({
           ctx.save();
           ctx.lineTo(cursorX, baseY);
           ctx.closePath();
-          ctx.fillStyle = "rgba(28, 29, 31, 0.08)";
+          ctx.fillStyle = ink;
+          ctx.globalAlpha = 0.12;
           ctx.fill();
           ctx.restore();
 
           // Crisp mechanical ink stroke
-          ctx.strokeStyle = "#1C1D1F";
-          ctx.lineWidth = 1.65;
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = compact ? 1.2 : 1.65;
           ctx.stroke();
 
           // Live stylus contact point on the needle
           const liveVal = arr[bucketIdx];
           const liveY = baseY - liveVal * (rowStep * 0.82);
           ctx.beginPath();
-          ctx.arc(cursorX, liveY, 2.3, 0, Math.PI * 2);
-          ctx.fillStyle = "#1C1D1F";
+          ctx.arc(cursorX, liveY, compact ? 1.4 : 2.3, 0, Math.PI * 2);
+          ctx.fillStyle = ink;
           ctx.fill();
         }
       }
 
       // Vertical mechanical playhead needle
       ctx.beginPath();
-      ctx.moveTo(cursorX, 8);
-      ctx.lineTo(cursorX, h - 10);
-      ctx.strokeStyle = "#1C1D1F";
-      ctx.lineWidth = 1.4;
+      ctx.moveTo(cursorX, compact ? 4 : 8);
+      ctx.lineTo(cursorX, h - (compact ? 6 : 10));
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = compact ? 1 : 1.4;
       ctx.stroke();
 
       // Lime indicator dot at needle bottom
       ctx.beginPath();
-      ctx.arc(cursorX, h - 10, 4.8, 0, Math.PI * 2);
-      ctx.fillStyle = "#D4F542";
-      ctx.strokeStyle = "#1C1D1F";
+      ctx.arc(cursorX, h - (compact ? 6 : 10), compact ? 2.8 : 4.8, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = ink;
       ctx.lineWidth = 1.4;
       ctx.fill();
       ctx.stroke();
 
       ctx.restore();
-
-      if (isPlaying) {
-        rafId = requestAnimationFrame(draw);
-      }
     };
 
-    draw();
-    return () => cancelAnimationFrame(rafId);
-  }, [track.id, isPlaying, progress, ridgelineRef]);
+    const tick = () => {
+      if (document.hidden) return;
+      draw();
+      rafId = requestAnimationFrame(tick);
+    };
+    const redraw = () => {
+      cancelAnimationFrame(rafId);
+      if (document.hidden) return;
+      ({ width, height } = canvas.getBoundingClientRect());
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const tw = Math.max(1, Math.round(width * dpr));
+      const th = Math.max(1, Math.round(height * dpr));
+      if (canvas.width !== tw || canvas.height !== th) {
+        canvas.width = tw;
+        canvas.height = th;
+      }
+      draw();
+      if (isPlaying) rafId = requestAnimationFrame(tick);
+    };
+    const observer = new ResizeObserver(redraw);
+    observer.observe(canvas);
+    document.addEventListener("visibilitychange", redraw);
+    redraw();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", redraw);
+      cancelAnimationFrame(rafId);
+    };
+  }, [trackId, isPlaying, progress, ridgelineRef, compact, leftPad]);
+
+  return <canvas ref={canvasRef}
+    aria-hidden={compact || undefined}
+    aria-label={compact ? undefined : "五频段山脊波形"}
+    onClick={onSeek && ((event) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const plotW = Math.max(1, rect.width - leftPad - rightPad);
+      onSeek(Math.max(0, Math.min(1, (event.clientX - rect.left - leftPad) / plotW)));
+    })}
+    className={compact ? "absolute inset-0 h-full w-full" : "w-full flex-1 cursor-pointer min-h-[180px]"} />;
+}
+
+export const SpectralMonitor: React.FC<Props> = ({
+  track, cover, isPlaying, positionMs, durationMs, lyrics, activeLyricIdx, ridgelineRef,
+  onClose, onTogglePlay, onPrev, onNext, onSeek, onSliceLyric,
+}) => {
+  const progress = durationMs > 0 ? Math.max(0, Math.min(1, positionMs / durationMs)) : 0;
 
   const activeLyric = activeLyricIdx >= 0 ? lyrics[activeLyricIdx]?.text : "";
 
@@ -182,7 +211,6 @@ export const SpectralMonitor: React.FC<Props> = ({
           </span>
         </div>
         <div className="flex items-center gap-2.5">
-          <button type="button" className="fn-button neu-raised-sm" onClick={onOpenDesk}>桌搭模式</button>
           <span className="neu-pressed px-3.5 py-1.5 rounded-full font-mono text-xs text-neutral-700">
             音源: {track.source} ({track.quality_tag})
           </span>
@@ -223,18 +251,8 @@ export const SpectralMonitor: React.FC<Props> = ({
                 ● {formatMs(positionMs)}
               </span>
             </div>
-            <canvas
-              ref={canvasRef}
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const leftPad = 42;
-                const rightPad = 10;
-                const plotW = Math.max(1, rect.width - leftPad - rightPad);
-                const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - leftPad) / plotW));
-                onSeek(frac * durationMs);
-              }}
-              className="w-full flex-1 cursor-pointer min-h-[180px]"
-            />
+            <SpectralRidgeline trackId={track.id} isPlaying={isPlaying} progress={progress} ridgelineRef={ridgelineRef}
+              onSeek={(fraction) => onSeek(fraction * durationMs)} />
           </div>
 
           <div className="neu-pressed dot-matrix rounded-2xl px-5 py-3 flex items-center justify-between">

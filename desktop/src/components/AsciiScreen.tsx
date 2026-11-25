@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useDeferredValue, useEffect, useRef } from "react";
+import type { AsciiSettings } from "../asciiSettings";
 import { useReducedMotion } from "./useReducedMotion";
 
 const glyphs = " .,:;=+*#%@";
 const screenBlack = "#08100e";
 
-function paintGlyphs(layer: CanvasRenderingContext2D, image: HTMLImageElement | null, columns: number, rows: number) {
+function paintGlyphs(layer: CanvasRenderingContext2D, image: HTMLImageElement | null, columns: number, rows: number, paper: number) {
   const { width, height } = layer.canvas;
   const sampleCanvas = document.createElement("canvas");
   sampleCanvas.width = columns;
@@ -36,6 +37,9 @@ function paintGlyphs(layer: CanvasRenderingContext2D, image: HTMLImageElement | 
   const cellHeight = height / rows;
   layer.fillStyle = screenBlack;
   layer.fillRect(0, 0, width, height);
+  layer.globalAlpha = paper * 0.55;
+  layer.drawImage(sampleCanvas, 0, 0, width, height);
+  layer.globalAlpha = 1;
   layer.font = `${Math.min(cellWidth * 1.54, cellHeight * 0.95)}px monospace`;
   layer.textAlign = "center";
   layer.textBaseline = "middle";
@@ -56,12 +60,15 @@ function paintGlyphs(layer: CanvasRenderingContext2D, image: HTMLImageElement | 
   }
 }
 
-export function AsciiScreen({ imageUrl, isPlaying }: { imageUrl: string | null; isPlaying: boolean }) {
+export function AsciiScreen({ imageUrl, isPlaying, settings }: { imageUrl: string | null; isPlaying: boolean; settings: AsciiSettings }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reducedMotion = useReducedMotion();
-  const animate = useRef(false);
+  const density = useDeferredValue(settings.density);
+  const paper = useDeferredValue(settings.paper);
+  const motion = useRef(0);
+  const speed = useRef(0);
   const phase = useRef(0);
-  const syncAnimation = useRef<(() => void) | null>(null);
+  const syncAnimation = useRef<((redraw?: boolean) => void) | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -77,31 +84,37 @@ export function AsciiScreen({ imageUrl, isPlaying }: { imageUrl: string | null; 
     let lastDraw = 0;
 
     const draw = () => {
+      if (!ready) return;
+      if (motion.current === 0) {
+        front.drawImage(layer, pad, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+        return;
+      }
       for (let row = 0; row < rows; row++) {
         const top = Math.round(row * canvas.height / rows);
         const end = Math.round((row + 1) * canvas.height / rows);
-        const shift = Math.round(Math.sin(row * 0.34 + phase.current) * pad * 0.62);
+        const shift = Math.round(Math.sin(row * 0.24 + phase.current) * pad * motion.current);
         front.drawImage(layer, pad - shift, top, canvas.width, end - top, 0, top, canvas.width, end - top);
       }
     };
 
     const tick = (time: number) => {
-      if (!animate.current || document.hidden) {
+      if (!speed.current || document.hidden) {
         frame = 0;
         return;
       }
       if (lastDraw === 0) lastDraw = time;
       const elapsed = time - lastDraw;
-      if (elapsed >= 32) {
-        phase.current = (phase.current + Math.min(elapsed, 64) * 0.00165) % (2 * Math.PI);
+      if (elapsed >= (speed.current < 1 ? 64 : 32)) {
+        phase.current = (phase.current + Math.min(elapsed, 80) * 0.00165 * speed.current) % (2 * Math.PI);
         draw();
         lastDraw = time;
       }
       frame = requestAnimationFrame(tick);
     };
 
-    const sync = () => {
-      if (animate.current && !document.hidden && ready) {
+    const sync = (redraw = false) => {
+      if (redraw && !document.hidden) draw();
+      if (speed.current && !document.hidden && ready) {
         if (!frame) {
           lastDraw = 0;
           frame = requestAnimationFrame(tick);
@@ -124,9 +137,11 @@ export function AsciiScreen({ imageUrl, isPlaying }: { imageUrl: string | null; 
           pad = Math.round(scale * 12);
           layer.width = canvas.width + pad * 2;
           layer.height = canvas.height;
-          rows = Math.max(1, Math.min(48, Math.round(height / 15)));
-          const columns = Math.max(1, Math.min(120, Math.round((width + 24) / 9)));
-          paintGlyphs(backing, image, columns, rows);
+          // Cap the cached glyph grid on large windows while keeping consistent glyph size on small screens.
+          const cellWidth = Math.max(540 / density, Math.sqrt((width + 24) * height / (144_000 * 1.5)));
+          rows = Math.max(1, Math.round(height / (cellWidth * 1.5)));
+          const columns = Math.max(1, Math.round((width + 24) / cellWidth));
+          paintGlyphs(backing, image, columns, rows, paper);
           draw();
         }
       }
@@ -150,12 +165,18 @@ export function AsciiScreen({ imageUrl, isPlaying }: { imageUrl: string | null; 
       cancelAnimationFrame(frame);
       syncAnimation.current = null;
     };
-  }, [imageUrl]);
+  }, [imageUrl, density, paper]);
 
   useEffect(() => {
-    animate.current = isPlaying && !reducedMotion;
-    syncAnimation.current?.();
-  }, [isPlaying, reducedMotion]);
+    const strength = reducedMotion || settings.mode === "static" ? 0 : settings.motion;
+    const ambient = !isPlaying && settings.mode === "ambient";
+    const nextMotion = ambient ? strength * 0.3 : strength;
+    const redraw = motion.current !== nextMotion;
+    motion.current = nextMotion;
+    speed.current = !strength ? 0 : isPlaying ? 1 : ambient ? 0.55 : 0;
+    syncAnimation.current?.(redraw);
+  }, [isPlaying, reducedMotion, settings.mode, settings.motion]);
 
-  return <canvas ref={canvasRef} className="fn-ascii-screen" aria-hidden="true" />;
+  return <canvas ref={canvasRef} className="fn-ascii-screen" aria-hidden="true"
+    style={{ filter: `brightness(${settings.exposure}) saturate(${settings.saturation})` }} />;
 }

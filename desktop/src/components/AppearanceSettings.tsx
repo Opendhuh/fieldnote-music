@@ -6,6 +6,8 @@ import { PlayerArtwork } from "./PlayerArtwork";
 import { LyricsPanel } from "./LyricsPanel";
 import type { LyricLine, Track } from "../types";
 import type { AppearanceImage } from "../useWallpaper";
+import { asciiFields, asciiModes, asciiPresets, asciiTuning, defaultAscii, readAsciiSettings, type AsciiSettings } from "../asciiSettings";
+import { AsciiScreen } from "./AsciiScreen";
 
 const themes = {
   cool: "冷灰仪表",
@@ -56,12 +58,12 @@ export interface Appearance {
   autoFallback: boolean;
   wallpaperBlur: number;
   wallpaperDim: number;
-  monitorArt: "cover" | "ascii";
+  ascii: AsciiSettings;
 }
 
 export const defaultAppearance: Appearance = {
   theme: "cool", accent: "lime", frame: "normal", progress: "aurora",
-  lyrics: "dots", cover: "square", autoFallback: true, wallpaperBlur: 16, wallpaperDim: 0.45, monitorArt: "cover",
+  lyrics: "dots", cover: "square", autoFallback: true, wallpaperBlur: 16, wallpaperDim: 0.45, ascii: defaultAscii,
 };
 
 type VisualSettings = Pick<Appearance, keyof typeof options>;
@@ -83,7 +85,7 @@ export function readAppearance(): Appearance {
       }
     }
     if (typeof saved?.autoFallback === "boolean") state.autoFallback = saved.autoFallback;
-    if (saved?.monitorArt === "ascii") state.monitorArt = "ascii";
+    state.ascii = readAsciiSettings(saved?.ascii);
     if (Number.isFinite(saved?.wallpaperBlur)) state.wallpaperBlur = Math.max(0, Math.min(30, saved.wallpaperBlur));
     if (Number.isFinite(saved?.wallpaperDim)) state.wallpaperDim = Math.max(0.15, Math.min(0.85, saved.wallpaperDim));
     return state;
@@ -147,6 +149,7 @@ export function AppearanceSettings({ value, onChange, wallpaper, asciiImage, tra
   const asciiInput = useRef<HTMLInputElement>(null);
   const progress = track ? playbackProgress : sampleProgress;
   const activePreset = presets.find(({ settings }) => visualFields.every((field) => value[field] === settings[field]));
+  const activeAsciiPreset = asciiPresets.find(({ settings }) => asciiFields.every((field) => value.ascii[field] === settings[field]));
 
   function renderSelect(field: "frame" | "progress" | "lyrics" | "cover") {
     return (
@@ -165,7 +168,7 @@ export function AppearanceSettings({ value, onChange, wallpaper, asciiImage, tra
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold">外观与播放设置</h2>
         <button className="fn-button" onClick={() => onChange({
-          ...defaultAppearance, autoFallback: value.autoFallback, wallpaperBlur: value.wallpaperBlur, wallpaperDim: value.wallpaperDim,
+          ...defaultAppearance, autoFallback: value.autoFallback, wallpaperBlur: value.wallpaperBlur, wallpaperDim: value.wallpaperDim, ascii: value.ascii,
         })}>恢复默认样式</button>
       </div>
       <div className="fn-appearance-layout">
@@ -204,16 +207,36 @@ export function AppearanceSettings({ value, onChange, wallpaper, asciiImage, tra
           <SettingGroup title="进度条与歌词" summary={options.progress[value.progress] + " · " + options.lyrics[value.lyrics]}>
             <div className="grid grid-cols-2 gap-3">{renderSelect("progress")}{renderSelect("lyrics")}</div>
           </SettingGroup>
-          <SettingGroup title="屏幕视效 · ASCII" summary={asciiImage.url ? "自定义图片" : "默认底图"}>
+          <SettingGroup title="屏幕视效 · ASCII" summary={activeAsciiPreset?.label ?? "自定义参数"}>
+            <div className="relative mb-3 h-28 overflow-hidden rounded-xl" aria-label="ASCII 视效预览">
+              <AsciiScreen imageUrl={asciiImage.url} isPlaying={isPlaying} settings={value.ascii} />
+            </div>
+            <div className="fn-appearance-choices mb-3" role="group" aria-label="ASCII 预设">
+              {asciiPresets.map((preset) => (
+                <button type="button" className="fn-appearance-choice" key={preset.label} aria-pressed={preset === activeAsciiPreset}
+                  onClick={() => onChange({ ...value, ascii: { ...value.ascii, ...preset.settings } })}>{preset.label}</button>
+              ))}
+            </div>
             <label className="block space-y-1 text-xs font-medium">
-              <span className="block">曲库监听台显示</span>
-              <select className="fn-input w-full" value={value.monitorArt}
-                onChange={(event) => onChange({ ...value, monitorArt: event.target.value === "ascii" ? "ascii" : "cover" })}>
-                <option value="cover">专辑封面</option>
-                <option value="ascii">动态 ASCII</option>
+              <span className="block">动态模式</span>
+              <select className="fn-input w-full" value={value.ascii.mode}
+                onChange={(event) => onChange({ ...value, ascii: { ...value.ascii, mode: event.target.value as AsciiSettings["mode"] } })}>
+                {Object.entries(asciiModes).map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
               </select>
             </label>
-            <p className="mt-2 text-xs text-neutral-500">监听台的 ASCII 视效与桌搭模式共用图片。</p>
+            {value.ascii.mode === "ambient" && <p className="mt-2 text-xs text-neutral-500">暂停和待机时保留轻微流动。</p>}
+            <div className="my-3 grid gap-2">
+              {asciiFields.map((field) => {
+                const { label, min, max, step } = asciiTuning[field];
+                return (
+                  <label key={field} className="grid gap-1 text-xs">
+                    <span className="flex justify-between">{label}<span>{field === "density" ? value.ascii[field] : `${Math.round(value.ascii[field] * 100)}%`}</span></span>
+                    <input type="range" aria-label={label} min={min} max={max} step={step} value={value.ascii[field]}
+                      onChange={(event) => onChange({ ...value, ascii: { ...value.ascii, [field]: event.currentTarget.valueAsNumber } })} />
+                  </label>
+                );
+              })}
+            </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <input ref={asciiInput} type="file" hidden accept="image/jpeg,image/png,image/webp" aria-label="选择 ASCII 图片"
                 onChange={(event) => {

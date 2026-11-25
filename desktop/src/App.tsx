@@ -45,8 +45,7 @@ import {
   formatMs,
   todayKey,
 } from "./types";
-import { SpectralMonitor } from "./components/SpectralMonitor";
-import { AsciiScreen } from "./components/AsciiScreen";
+import { SpectralMonitor, SpectralRidgeline } from "./components/SpectralMonitor";
 import { DeskMode } from "./components/DeskMode";
 import { createRidgelineHistory, recordRidgelinePeaks, ridgelineBin, type RidgelineHistory } from "./ridgelineHistory";
 import { CalendarView } from "./components/CalendarView";
@@ -54,12 +53,12 @@ import { DiaryView } from "./components/DiaryView";
 import { LibraryView, PlaylistDialog, BiliFolder, SourceFilter } from "./components/LibraryView";
 import { AppearanceSettings, PlayerProgress, appearanceStyle, readAppearance } from "./components/AppearanceSettings";
 import { CompactPlayer, QueueView } from "./components/QueueView";
-import { PlayerArtwork } from "./components/PlayerArtwork";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { useAppearanceImage } from "./useWallpaper";
 
 type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS" | "APPEARANCE";
 type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
+type WindowView = "main" | "mini-player" | "mini-desk" | "full-desk";
 
 const primaryNavigation = [
   { id: "LIBRARY", label: "曲库总览", icon: Music },
@@ -106,7 +105,7 @@ interface UpdateInfo {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("LIBRARY");
-  const [monitorView, setMonitorView] = useState<"ridgeline" | "desk" | null>(null);
+  const [monitorOpen, setMonitorOpen] = useState(false);
 
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>(null);
@@ -136,8 +135,12 @@ export default function App() {
   const pendingSeek = useRef(0);
   const audioHasSource = useRef(false);
   const [panel, setPanel] = useState<"lyrics" | "queue">("lyrics");
-  const [mini, setMini] = useState(false);
+  const [windowView, setWindowView] = useState<WindowView>("main");
+  const [deskImmersive, setDeskImmersive] = useState(false);
   const [windowChanging, setWindowChanging] = useState(false);
+  const windowChangingRef = useRef(false);
+  const mini = windowView === "mini-player" || windowView === "mini-desk";
+  const desk = windowView === "mini-desk" || windowView === "full-desk";
   const [appearance, setAppearance] = useState(readAppearance);
   const wallpaper = useAppearanceImage("wallpaper");
   const asciiImage = useAppearanceImage("ascii");
@@ -288,9 +291,19 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "Escape" && monitorView && !mini && !playlistDialog) {
-        setMonitorView(null);
-        return;
+      if (e.code === "Escape" && !playlistDialog) {
+        if (deskImmersive) {
+          void changeDeskImmersive(false);
+          return;
+        }
+        if (desk) {
+          void changeWindow(mini ? "mini-player" : "main");
+          return;
+        }
+        if (!mini && monitorOpen) {
+          setMonitorOpen(false);
+          return;
+        }
       }
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "SUMMARY" || playlistDialog) return;
@@ -524,16 +537,43 @@ export default function App() {
     if (index > currentIndex && index <= currentIndex + priorityCount) setPriorityCount((count) => count - 1);
   }
 
-  async function changeMini(enabled: boolean) {
+  async function applyWindowChange(action: () => Promise<void>) {
+    if (windowChangingRef.current) return;
+    windowChangingRef.current = true;
     setWindowChanging(true);
     try {
-      await invoke("set_mini_player", { enabled });
-      setMini(enabled);
+      await action();
     } catch (error) {
       setPlaybackError("窗口切换失败：" + String(error));
     } finally {
+      windowChangingRef.current = false;
       setWindowChanging(false);
     }
+  }
+
+  async function changeDeskImmersive(enabled: boolean) {
+    if (!desk || enabled === deskImmersive) return;
+    await applyWindowChange(async () => {
+      await invoke("set_desk_immersive", { enabled });
+      setDeskImmersive(enabled);
+    });
+  }
+
+  async function changeWindow(view: WindowView) {
+    if (view === windowView || windowChangingRef.current) return;
+    const nextMini = view === "mini-player" || view === "mini-desk";
+    if (nextMini === mini && !deskImmersive) {
+      setWindowView(view);
+      return;
+    }
+    await applyWindowChange(async () => {
+      if (deskImmersive) {
+        await invoke("set_desk_immersive", { enabled: false });
+        setDeskImmersive(false);
+      }
+      if (nextMini !== mini) await invoke("set_mini_player", { enabled: nextMini });
+      setWindowView(view);
+    });
   }
 
   const cyclePlayMode = () => {
@@ -714,11 +754,11 @@ export default function App() {
   const playbackProgress = durationMs > 0 ? positionMs / durationMs : 0;
 
   return (
-    <div className={"fn-app relative h-screen w-screen bg-canvas flex flex-col gap-3.5 overflow-hidden " + (mini ? "p-3" : "p-4")}
+    <div className={"fn-app relative h-screen w-screen bg-canvas flex flex-col gap-3.5 overflow-hidden " + (desk ? "p-0" : mini ? "p-3" : "p-4")}
       data-theme={appearance.theme} data-frame={appearance.frame} data-lyrics={appearance.lyrics} data-playing={isPlaying}
       data-wallpaper={Boolean(wallpaper.url)}
       style={appearanceStyle(appearance)}>
-      {wallpaper.url && (
+      {wallpaper.url && !desk && (
         <div className="fn-wallpaper" aria-hidden="true">
           <img src={wallpaper.url} alt="" />
         </div>
@@ -753,21 +793,25 @@ export default function App() {
         }}
       />
 
-      {mini ? (
+      {desk ? (
+        <DeskMode track={currentTrack} imageUrl={asciiImage.url} settings={appearance.ascii} isPlaying={isPlaying}
+          compact={mini} immersive={deskImmersive} windowChanging={windowChanging} error={playbackError} positionMs={positionMs} durationMs={durationMs}
+          currentLyric={lyrics[activeLyricIdx]?.text} nextLyric={lyrics[activeLyricIdx + 1]?.text}
+          onRestore={() => void changeWindow("main")} onPlayer={() => void changeWindow("mini-player")}
+          onResize={() => void changeWindow(mini ? "full-desk" : "mini-desk")}
+          onImmersive={(enabled) => void changeDeskImmersive(enabled)}
+          onPrevious={playPrev} onToggle={togglePlay} onNext={playNext} onSeek={seekTo} />
+      ) : mini ? (
         <CompactPlayer track={currentTrack} isPlaying={isPlaying} position={positionMs} duration={durationMs}
           mode={playMode} appearance={appearance} expanded={panel === "queue"} windowChanging={windowChanging}
           currentLyric={lyrics[activeLyricIdx]?.text} nextLyric={lyrics[activeLyricIdx + 1]?.text}
           error={playbackError} queue={queueView} onExpand={() => setPanel((value) => value === "queue" ? "lyrics" : "queue")}
-          onRestore={() => void changeMini(false)} onPrevious={playPrev} onToggle={togglePlay} onNext={playNext}
+          onRestore={() => void changeWindow("main")} onDesk={() => void changeWindow("mini-desk")}
+          onPrevious={playPrev} onToggle={togglePlay} onNext={playNext}
           onMode={cyclePlayMode} onSeek={seekTo} />
       ) : <>
       {/* 全屏山脊监听台 OR 常规三栏控制台 */}
-      {monitorView === "desk" ? (
-        <DeskMode track={currentTrack} imageUrl={asciiImage.url} isPlaying={isPlaying} positionMs={positionMs} durationMs={durationMs}
-          currentLyric={lyrics[activeLyricIdx]?.text} nextLyric={lyrics[activeLyricIdx + 1]?.text}
-          onClose={() => setMonitorView(null)} onOpenRidgeline={() => setMonitorView("ridgeline")}
-          onPrevious={playPrev} onToggle={togglePlay} onNext={playNext} onSeek={seekTo} />
-      ) : monitorView === "ridgeline" && currentTrack ? (
+      {monitorOpen && currentTrack ? (
         <SpectralMonitor
           track={currentTrack}
           cover={appearance.cover}
@@ -777,8 +821,7 @@ export default function App() {
           lyrics={lyrics}
           activeLyricIdx={activeLyricIdx}
           ridgelineRef={ridgelineRef}
-          onClose={() => setMonitorView(null)}
-          onOpenDesk={() => setMonitorView("desk")}
+          onClose={() => setMonitorOpen(false)}
           onTogglePlay={togglePlay}
           onPrev={playPrev}
           onNext={playNext}
@@ -787,7 +830,7 @@ export default function App() {
             setDiaryDate(todayKey());
             setEditingDiary(null);
             setDraftSlice({ track: currentTrack, ms, lyric: lyricText });
-            setMonitorView(null);
+            setMonitorOpen(false);
             setTab("DIARY");
           }}
         />
@@ -1166,14 +1209,15 @@ export default function App() {
           {tab === "LIBRARY" && (
             <aside className="w-60 lg:w-64 xl:w-80 neu-raised rounded-3xl p-4 flex flex-col gap-3 shrink-0 min-h-0">
               <button
-                onClick={() => currentTrack && setMonitorView("ridgeline")}
-                className="relative rounded-2xl aspect-square w-full max-h-48 cursor-pointer shrink-0 disabled:cursor-default"
+                type="button"
+                onClick={() => setMonitorOpen(true)}
+                className="fn-ridgeline-preview relative rounded-2xl aspect-square w-full max-h-48 cursor-pointer shrink-0 disabled:cursor-default"
+                aria-label="打开五频段山脊监听台"
                 title="点击展开全屏山脊监听台"
                 disabled={!currentTrack}
               >
-                {appearance.monitorArt === "ascii" ? (
-                  <AsciiScreen imageUrl={asciiImage.url} isPlaying={isPlaying} />
-                ) : <PlayerArtwork track={currentTrack} cover={appearance.cover} progress={playbackProgress} />}
+                <SpectralRidgeline trackId={currentTrack?.id} isPlaying={isPlaying} progress={playbackProgress}
+                  ridgelineRef={ridgelineRef} compact />
               </button>
               <div className="text-center">
                 <p className="text-sm font-bold truncate">{currentTrack?.title ?? "等待播放"}</p>
@@ -1184,7 +1228,6 @@ export default function App() {
               <div className="flex gap-2 shrink-0">
                 <button className="fn-button flex-1 justify-center" aria-pressed={panel === "lyrics"} onClick={() => setPanel("lyrics")}>歌词</button>
                 <button className="fn-button flex-1 justify-center" aria-pressed={panel === "queue"} onClick={() => setPanel("queue")}>队列 {queue.length}</button>
-                <button type="button" className="fn-button flex-1 justify-center" onClick={() => setMonitorView("desk")}>桌搭模式</button>
               </div>
               {panel === "queue" ? (
                 <div className="flex-1 neu-pressed rounded-xl p-2 overflow-y-auto">{queueView}</div>
@@ -1198,8 +1241,8 @@ export default function App() {
 
       {playbackError && <p role="alert" className="text-xs text-coralSignal truncate" title={playbackError}>{playbackError}</p>}
       {/* 底部悬浮深炭黑动态极光播控舱（点击空白/封面可展开全屏监听台） */}
-      {monitorView !== "desk" && <footer
-        onClick={() => currentTrack && setMonitorView((view) => view ? null : "ridgeline")}
+      <footer
+        onClick={() => currentTrack && setMonitorOpen((open) => !open)}
         className={`aurora-bar ${isPlaying ? "playing" : ""} h-[74px] rounded-2xl px-5 flex items-center gap-5 text-white shrink-0 cursor-pointer`}
       >
         <div className="w-40 xl:w-56 flex items-center gap-3 min-w-0 relative z-10">
@@ -1284,14 +1327,14 @@ export default function App() {
             className="w-16 xl:w-24 accent-[var(--fn-accent)] cursor-pointer"
           />
           <button
-            onClick={() => { setTab("LIBRARY"); setMonitorView(null); setPanel("queue"); }}
+            onClick={() => { setTab("LIBRARY"); setMonitorOpen(false); setPanel("queue"); }}
             title="播放队列" aria-label="播放队列"
             className="p-1.5 rounded-lg hover:bg-white/10"
           ><ListMusic className="w-4 h-4" /></button>
           <button
             disabled={windowChanging}
-            onClick={() => void changeMini(true)}
-            title="置顶迷你播放器" aria-label="置顶迷你播放器"
+            onClick={() => void changeWindow("mini-player")}
+            title="置顶小窗 · 播控 / 桌搭" aria-label="置顶迷你播放器"
             className="p-1.5 rounded-lg hover:bg-white/10"
           ><PictureInPicture2 className="w-4 h-4" /></button>
           <button
@@ -1308,14 +1351,14 @@ export default function App() {
             )}
           </button>
           <button
-            onClick={() => currentTrack && setMonitorView((view) => view ? null : "ridgeline")}
-            title={monitorView ? "折叠监听台" : "展开全屏监听台"}
+            onClick={() => currentTrack && setMonitorOpen((open) => !open)}
+            title={monitorOpen ? "折叠监听台" : "展开全屏监听台"}
             className="p-1.5 rounded-lg hover:bg-white/10"
           >
-            {monitorView ? <Minimize2 className="w-4 h-4 text-limeSignal" /> : <Maximize2 className="w-4 h-4 text-neutral-300" />}
+            {monitorOpen ? <Minimize2 className="w-4 h-4 text-limeSignal" /> : <Maximize2 className="w-4 h-4 text-neutral-300" />}
           </button>
         </div>
-      </footer>}
+      </footer>
       </>}
       {playlistDialog && (
         <PlaylistDialog mode={playlistDialog} onClose={() => setPlaylistDialog(null)} onCreate={savePlaylist}
