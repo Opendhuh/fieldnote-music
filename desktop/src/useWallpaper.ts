@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 
 const databaseName = "fieldnote-appearance";
 const storeName = "images";
-const wallpaperKey = "wallpaper";
+type ImageKey = "wallpaper" | "ascii";
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 const maxBytes = 16 * 1024 * 1024;
 
-async function wallpaperRequest<T>(
+async function imageRequest<T>(
   mode: IDBTransactionMode,
   request: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
@@ -28,7 +28,7 @@ async function wallpaperRequest<T>(
   }
 }
 
-export function useWallpaper() {
+export function useAppearanceImage(key: ImageKey) {
   const [image, setImage] = useState<Blob | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -37,9 +37,9 @@ export function useWallpaper() {
 
   useEffect(() => {
     let active = true;
-    wallpaperRequest("readonly", (store) => store.get(wallpaperKey))
+    imageRequest("readonly", (store) => store.get(key))
       .then((saved) => { if (active && saved instanceof Blob) setImage(saved); })
-      .catch(() => { if (active) setError("无法读取已保存的背景图。"); })
+      .catch(() => { if (active) setError("无法读取已保存的图片。"); })
       .finally(() => {
         if (active) {
           pending.current = false;
@@ -47,7 +47,7 @@ export function useWallpaper() {
         }
       });
     return () => { active = false; };
-  }, []);
+  }, [key]);
 
   useEffect(() => {
     const nextUrl = image ? URL.createObjectURL(image) : null;
@@ -72,14 +72,14 @@ export function useWallpaper() {
       }
 
       try {
-        if (file) await wallpaperRequest("readwrite", (store) => store.put(file, wallpaperKey));
-        else await wallpaperRequest("readwrite", (store) => store.delete(wallpaperKey));
+        if (file) await imageRequest("readwrite", (store) => store.put(file, key));
+        else await imageRequest("readwrite", (store) => store.delete(key));
       } catch {
-        throw new Error("无法保存背景设置，请稍后重试。");
+        throw new Error("无法保存图片设置，请稍后重试。");
       }
       setImage(file);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "背景操作失败，请稍后重试。");
+      setError(cause instanceof Error ? cause.message : "图片操作失败，请稍后重试。");
     } finally {
       pending.current = false;
       setBusy(false);
@@ -89,4 +89,4 @@ export function useWallpaper() {
   return { url, busy, error, change };
 }
 
-export type Wallpaper = ReturnType<typeof useWallpaper>;
+export type AppearanceImage = ReturnType<typeof useAppearanceImage>;

@@ -653,7 +653,7 @@ fn is_newer_version(latest: &str, current: &str) -> bool {
 
 #[tauri::command]
 async fn check_app_update(app: AppHandle, state: State<'_, AppState>) -> Result<UpdateInfo, String> {
-    let current = env!("CARGO_PKG_VERSION").to_string();
+    let current = app.package_info().version.to_string();
     let api_url = "https://api.github.com/repos/Opendhuh/fieldnote-music/releases/latest";
 
     state.log(&app, "INFO", "UPDATE", format!("正在检查更新 (当前版本 v{})...", current));
@@ -806,7 +806,7 @@ pub fn run() {
                 app.handle(),
                 "INFO",
                 "SYS",
-                format!("Fieldnote Music Desktop v0.4.0 启动 · Windows 11 · 本地流代理端口 {}", proxy_port),
+                format!("Fieldnote Music Desktop v{} 启动 · 本地流代理端口 {}", app.package_info().version, proxy_port),
             );
 
             app.manage(state);

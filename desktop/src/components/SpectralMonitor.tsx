@@ -16,6 +16,7 @@ interface Props {
   activeLyricIdx: number;
   ridgelineRef: React.RefObject<RidgelineHistory>;
   onClose: () => void;
+  onOpenDesk: () => void;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -35,6 +36,7 @@ export const SpectralMonitor: React.FC<Props> = ({
   activeLyricIdx,
   ridgelineRef,
   onClose,
+  onOpenDesk,
   onTogglePlay,
   onPrev,
   onNext,
@@ -180,6 +182,7 @@ export const SpectralMonitor: React.FC<Props> = ({
           </span>
         </div>
         <div className="flex items-center gap-2.5">
+          <button type="button" className="fn-button neu-raised-sm" onClick={onOpenDesk}>桌搭模式</button>
           <span className="neu-pressed px-3.5 py-1.5 rounded-full font-mono text-xs text-neutral-700">
             音源: {track.source} ({track.quality_tag})
           </span>

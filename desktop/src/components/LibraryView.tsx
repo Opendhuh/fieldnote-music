@@ -46,6 +46,7 @@ export function LibraryView(props: LibraryProps) {
   const [deleting, setDeleting] = useState(false);
   const local = props.collection === "local";
   const search = props.collection === "search";
+  const localSearch = search && props.filter === "LOCAL";
   const title = props.playlist?.name ?? (local ? "本地音乐" : search ? "聚合曲目列表" : "我喜欢的音乐");
   const favorites = new Set(props.favorites.map((track) => track.id));
 
@@ -74,7 +75,7 @@ export function LibraryView(props: LibraryProps) {
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <h2 className="text-sm font-bold mr-auto truncate">{title}</h2>
           <span className="font-mono text-xs text-neutral-500">{props.tracks.length} 首</span>
-          {local && (
+          {(local || localSearch) && (
             <>
               <button className="fn-button" disabled={props.scanning} onClick={() => props.onScan(false)}><Plus size={14} />添加文件</button>
               <button className="fn-button" disabled={props.scanning} onClick={() => props.onScan(true)}><FolderOpen size={14} />添加文件夹</button>
@@ -108,7 +109,9 @@ export function LibraryView(props: LibraryProps) {
         <ul className="flex-1 overflow-y-auto space-y-1 pr-1">
           {props.tracks.length === 0 && (
             <li className="text-sm text-neutral-500 p-5 text-center">
-              {local ? "请选择音频文件，或将文件或文件夹拖入窗口。" : search ? "搜索曲目后，结果会显示在这里。" : "曲目列表为空。"}
+              {local ? "请选择音频文件，或将文件或文件夹拖入窗口。"
+                : localSearch ? "搜索本地音乐，或添加音频文件／文件夹。"
+                : search ? "搜索曲目后，结果会显示在这里。" : "曲目列表为空。"}
             </li>
           )}
           {props.tracks.map((track, index) => (

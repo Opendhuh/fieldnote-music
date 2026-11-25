@@ -5,7 +5,7 @@ import { OscilloscopeProgress } from "./OscilloscopeProgress";
 import { PlayerArtwork } from "./PlayerArtwork";
 import { LyricsPanel } from "./LyricsPanel";
 import type { LyricLine, Track } from "../types";
-import type { Wallpaper } from "../useWallpaper";
+import type { AppearanceImage } from "../useWallpaper";
 
 const themes = {
   cool: "冷灰仪表",
@@ -56,11 +56,12 @@ export interface Appearance {
   autoFallback: boolean;
   wallpaperBlur: number;
   wallpaperDim: number;
+  monitorArt: "cover" | "ascii";
 }
 
 export const defaultAppearance: Appearance = {
   theme: "cool", accent: "lime", frame: "normal", progress: "aurora",
-  lyrics: "dots", cover: "square", autoFallback: true, wallpaperBlur: 16, wallpaperDim: 0.45,
+  lyrics: "dots", cover: "square", autoFallback: true, wallpaperBlur: 16, wallpaperDim: 0.45, monitorArt: "cover",
 };
 
 type VisualSettings = Pick<Appearance, keyof typeof options>;
@@ -82,6 +83,7 @@ export function readAppearance(): Appearance {
       }
     }
     if (typeof saved?.autoFallback === "boolean") state.autoFallback = saved.autoFallback;
+    if (saved?.monitorArt === "ascii") state.monitorArt = "ascii";
     if (Number.isFinite(saved?.wallpaperBlur)) state.wallpaperBlur = Math.max(0, Math.min(30, saved.wallpaperBlur));
     if (Number.isFinite(saved?.wallpaperDim)) state.wallpaperDim = Math.max(0.15, Math.min(0.85, saved.wallpaperDim));
     return state;
@@ -101,7 +103,8 @@ export function appearanceStyle(appearance: Appearance): CSSProperties {
 interface SettingsProps {
   value: Appearance;
   onChange: (next: Appearance) => void;
-  wallpaper: Wallpaper;
+  wallpaper: AppearanceImage;
+  asciiImage: AppearanceImage;
   track: Track | null;
   isPlaying: boolean;
   playbackProgress: number;
@@ -137,10 +140,11 @@ function Swatch({ colors }: { colors: [string, string] }) {
   );
 }
 
-export function AppearanceSettings({ value, onChange, wallpaper, track, isPlaying, playbackProgress, lyrics, activeLyricIndex, onSeek, durationMs }: SettingsProps) {
+export function AppearanceSettings({ value, onChange, wallpaper, asciiImage, track, isPlaying, playbackProgress, lyrics, activeLyricIndex, onSeek, durationMs }: SettingsProps) {
   const [previewLyrics, setPreviewLyrics] = useState(false);
   const [sampleProgress, setSampleProgress] = useState(0.68);
   const fileInput = useRef<HTMLInputElement>(null);
+  const asciiInput = useRef<HTMLInputElement>(null);
   const progress = track ? playbackProgress : sampleProgress;
   const activePreset = presets.find(({ settings }) => visualFields.every((field) => value[field] === settings[field]));
 
@@ -199,6 +203,33 @@ export function AppearanceSettings({ value, onChange, wallpaper, track, isPlayin
           </SettingGroup>
           <SettingGroup title="进度条与歌词" summary={options.progress[value.progress] + " · " + options.lyrics[value.lyrics]}>
             <div className="grid grid-cols-2 gap-3">{renderSelect("progress")}{renderSelect("lyrics")}</div>
+          </SettingGroup>
+          <SettingGroup title="屏幕视效 · ASCII" summary={asciiImage.url ? "自定义图片" : "默认底图"}>
+            <label className="block space-y-1 text-xs font-medium">
+              <span className="block">曲库监听台显示</span>
+              <select className="fn-input w-full" value={value.monitorArt}
+                onChange={(event) => onChange({ ...value, monitorArt: event.target.value === "ascii" ? "ascii" : "cover" })}>
+                <option value="cover">专辑封面</option>
+                <option value="ascii">动态 ASCII</option>
+              </select>
+            </label>
+            <p className="mt-2 text-xs text-neutral-500">监听台的 ASCII 视效与桌搭模式共用图片。</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input ref={asciiInput} type="file" hidden accept="image/jpeg,image/png,image/webp" aria-label="选择 ASCII 图片"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void asciiImage.change(file);
+                }} />
+              {asciiImage.url && <img src={asciiImage.url} alt="" className="h-9 w-12 rounded-md object-cover" />}
+              <button type="button" className="fn-button" disabled={asciiImage.busy} onClick={() => asciiInput.current?.click()}>
+                <ImagePlus size={14} />{asciiImage.url ? "更换 ASCII 图片" : "选择 ASCII 图片"}
+              </button>
+              {asciiImage.url && (
+                <button type="button" className="fn-button" disabled={asciiImage.busy} onClick={() => void asciiImage.change(null)}>恢复默认底图</button>
+              )}
+            </div>
+            {asciiImage.error && <p role="alert" className="mt-2 text-xs text-coralSignal">{asciiImage.error}</p>}
           </SettingGroup>
           <SettingGroup title="全局背景图" summary={wallpaper.url ? "已启用" : "默认底板"}>
             <div className="flex flex-wrap items-center gap-2">

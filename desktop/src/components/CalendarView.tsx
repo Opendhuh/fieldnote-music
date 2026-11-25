@@ -1,16 +1,72 @@
-import React, { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { PlayHistoryItem, DiaryEntry, Track, todayKey } from "../types";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { PlayHistoryItem, DiaryEntry, Track, formatMs, todayKey } from "../types";
 
 interface Props {
   history: PlayHistoryItem[];
   diaries: DiaryEntry[];
-  onPlayTrack: (track: Track) => void;
+  onPlayTrack: (track: Track, positionMs?: number) => void;
   onJumpToDiary: (date: string, entry?: DiaryEntry) => void;
+}
+
+function DiaryPreview({ entry, onClose, onEdit, onPlayTrack }: {
+  entry: DiaryEntry;
+  onClose: () => void;
+  onEdit: () => void;
+  onPlayTrack: Props["onPlayTrack"];
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+
+  function close() {
+    dialogRef.current?.close();
+    onClose();
+  }
+
+  const track = entry.track;
+
+  return (
+    <dialog ref={dialogRef} aria-labelledby="calendar-diary-title"
+      className="m-auto w-[calc(100%_-_2rem)] max-w-xl rounded-3xl bg-[rgb(var(--fn-raised,238_241_245))] p-0 text-inherit shadow-2xl backdrop:bg-black/40"
+      onCancel={(event) => { event.preventDefault(); close(); }}
+      onKeyDown={(event) => event.stopPropagation()}>
+      <div className="flex max-h-[78vh] flex-col">
+        <header className="flex flex-wrap items-center justify-between gap-2 px-6 pt-6 pb-4">
+          <h2 id="calendar-diary-title" className="text-base font-bold">{entry.date_key} · 音乐日记</h2>
+          {entry.mood && <span className="neu-pressed rounded-full px-3 py-1 text-xs">{entry.mood}</span>}
+        </header>
+        <div role="region" aria-label="日记正文" tabIndex={0} className="mx-3 min-h-0 space-y-3 overflow-y-auto rounded-lg px-3 py-1">
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{entry.content || "这篇日记没有正文。"}</p>
+          {(track || entry.slice_lyric || entry.slice_ms != null) && (
+            <div className="neu-pressed space-y-2 rounded-2xl p-3 text-xs">
+              {track && <p className="break-words font-semibold">{track.title} · {track.artist}</p>}
+              {entry.slice_lyric && <blockquote className="whitespace-pre-wrap break-words">{entry.slice_lyric}</blockquote>}
+              <div className="flex flex-wrap items-center gap-2">
+                {entry.slice_ms != null && <span className="font-mono tabular-nums">{formatMs(entry.slice_ms)}</span>}
+                {track && (
+                  <button type="button" className="fn-button" onClick={() => { close(); onPlayTrack(track, entry.slice_ms); }}>
+                    <Play size={14} />{entry.slice_ms == null ? "播放关联歌曲" : "回听切片"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        <footer className="flex justify-end gap-2 px-6 pt-4 pb-6">
+          <button type="button" className="fn-button" onClick={close}>关闭</button>
+          <button type="button" className="fn-button bg-charcoal text-white" onClick={() => { close(); onEdit(); }}>编辑</button>
+        </footer>
+      </div>
+    </dialog>
+  );
 }
 
 export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, onJumpToDiary }) => {
   const [selectedDay, setSelectedDay] = useState<string>(todayKey());
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   const [monthDate, setMonthDate] = useState(() => new Date());
   const year = monthDate.getFullYear();
@@ -34,6 +90,7 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
 
   const selectedItems = dailyMap[selectedDay] || [];
   const selectedDiaries = diaries.filter((d) => d.date_key === selectedDay);
+  const preview = selectedDiaries.find((entry) => entry.id === previewId);
   const shiftMonth = (delta: number) => {
     const next = new Date(year, month - 1 + delta, 1);
     setMonthDate(next);
@@ -171,9 +228,10 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
             <ul className="space-y-2">
               {selectedDiaries.map((entry) => (
                 <li key={entry.id}>
-                  <button className="neu-pressed text-left w-full rounded-xl p-3 text-xs space-y-1" onClick={() => onJumpToDiary(selectedDay, entry)}>
+                  <button type="button" aria-haspopup="dialog" className="neu-pressed text-left w-full rounded-xl p-3 text-xs space-y-1"
+                    onClick={() => setPreviewId(entry.id)}>
                     <p className="text-neutral-700 line-clamp-2">{entry.content}</p>
-                    <span className="text-neutral-500">查看与编辑</span>
+                    <span className="text-neutral-500">预览日记</span>
                   </button>
                 </li>
               ))}
@@ -181,6 +239,8 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
           )}
         </div>
       </div>
+      {preview && <DiaryPreview entry={preview} onClose={() => setPreviewId(null)}
+        onEdit={() => onJumpToDiary(preview.date_key, preview)} onPlayTrack={onPlayTrack} />}
     </div>
   );
 };

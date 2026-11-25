@@ -1,6 +1,6 @@
 [package]
 name = "fieldnote-music-desktop"
-version = "0.4.0"
+version = "0.4.3"
 description = "Fieldnote Music Desktop Audio Console"
 authors = ["Fieldnote"]
 edition = "2021"

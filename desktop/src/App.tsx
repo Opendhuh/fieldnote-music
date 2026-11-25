@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { version as desktopVersion } from "../src-tauri/tauri.conf.json";
 import {
   Play,
   Pause,
@@ -45,6 +46,8 @@ import {
   todayKey,
 } from "./types";
 import { SpectralMonitor } from "./components/SpectralMonitor";
+import { AsciiScreen } from "./components/AsciiScreen";
+import { DeskMode } from "./components/DeskMode";
 import { createRidgelineHistory, recordRidgelinePeaks, ridgelineBin, type RidgelineHistory } from "./ridgelineHistory";
 import { CalendarView } from "./components/CalendarView";
 import { DiaryView } from "./components/DiaryView";
@@ -53,10 +56,18 @@ import { AppearanceSettings, PlayerProgress, appearanceStyle, readAppearance } f
 import { CompactPlayer, QueueView } from "./components/QueueView";
 import { PlayerArtwork } from "./components/PlayerArtwork";
 import { LyricsPanel } from "./components/LyricsPanel";
-import { useWallpaper } from "./useWallpaper";
+import { useAppearanceImage } from "./useWallpaper";
 
 type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS" | "APPEARANCE";
 type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
+
+const primaryNavigation = [
+  { id: "LIBRARY", label: "曲库总览", icon: Music },
+  { id: "CALENDAR", label: "听歌日历", icon: Calendar },
+  { id: "DIARY", label: "音乐日记", icon: BookOpen },
+  { id: "APPEARANCE", label: "外观与播放", icon: Settings },
+  { id: "ACCOUNTS", label: "音源与日志", icon: Settings },
+] as const;
 
 interface ScanResult { tracks: Track[]; added: number; skipped: number }
 
@@ -95,7 +106,7 @@ interface UpdateInfo {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("LIBRARY");
-  const [monitorOpen, setMonitorOpen] = useState(false);
+  const [monitorView, setMonitorView] = useState<"ridgeline" | "desk" | null>(null);
 
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>(null);
@@ -128,7 +139,8 @@ export default function App() {
   const [mini, setMini] = useState(false);
   const [windowChanging, setWindowChanging] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
-  const wallpaper = useWallpaper();
+  const wallpaper = useAppearanceImage("wallpaper");
+  const asciiImage = useAppearanceImage("ascii");
 
   const [favorites, setFavorites] = useState<Track[]>(() => {
     try { return JSON.parse(localStorage.getItem("fn_favorites") || "[]"); } catch { return []; }
@@ -276,6 +288,10 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Escape" && monitorView && !mini && !playlistDialog) {
+        setMonitorView(null);
+        return;
+      }
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "SUMMARY" || playlistDialog) return;
       if (e.code === "Space") {
@@ -287,8 +303,6 @@ export default function App() {
       } else if (e.code === "ArrowLeft") {
         e.preventDefault();
         seekTo(Math.max(0, positionMs - 15000));
-      } else if (e.code === "Escape" && monitorOpen) {
-        setMonitorOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -748,7 +762,12 @@ export default function App() {
           onMode={cyclePlayMode} onSeek={seekTo} />
       ) : <>
       {/* 全屏山脊监听台 OR 常规三栏控制台 */}
-      {monitorOpen && currentTrack ? (
+      {monitorView === "desk" ? (
+        <DeskMode track={currentTrack} imageUrl={asciiImage.url} isPlaying={isPlaying} positionMs={positionMs} durationMs={durationMs}
+          currentLyric={lyrics[activeLyricIdx]?.text} nextLyric={lyrics[activeLyricIdx + 1]?.text}
+          onClose={() => setMonitorView(null)} onOpenRidgeline={() => setMonitorView("ridgeline")}
+          onPrevious={playPrev} onToggle={togglePlay} onNext={playNext} onSeek={seekTo} />
+      ) : monitorView === "ridgeline" && currentTrack ? (
         <SpectralMonitor
           track={currentTrack}
           cover={appearance.cover}
@@ -758,7 +777,8 @@ export default function App() {
           lyrics={lyrics}
           activeLyricIdx={activeLyricIdx}
           ridgelineRef={ridgelineRef}
-          onClose={() => setMonitorOpen(false)}
+          onClose={() => setMonitorView(null)}
+          onOpenDesk={() => setMonitorView("desk")}
           onTogglePlay={togglePlay}
           onPrev={playPrev}
           onNext={playNext}
@@ -767,7 +787,7 @@ export default function App() {
             setDiaryDate(todayKey());
             setEditingDiary(null);
             setDraftSlice({ track: currentTrack, ms, lyric: lyricText });
-            setMonitorOpen(false);
+            setMonitorView(null);
             setTab("DIARY");
           }}
         />
@@ -778,7 +798,7 @@ export default function App() {
             <div className="space-y-4 overflow-y-auto min-h-0 pr-1">
               <div>
                 <h1 className="text-lg font-extrabold tracking-tight">FIELDNOTE MUSIC</h1>
-                <p className="font-mono text-[10px] text-neutral-500 mt-0.5">AUDIO CONSOLE v0.4.0</p>
+                <p className="font-mono text-[10px] text-neutral-500 mt-0.5">AUDIO CONSOLE v{desktopVersion}</p>
               </div>
 
               <div className="neu-pressed rounded-full px-3.5 py-2 flex items-center justify-between">
@@ -796,26 +816,21 @@ export default function App() {
                 <span className="font-mono text-[10px] text-neutral-500">STATUS · LIVE</span>
               </div>
 
-              <nav className="space-y-2">
-                {[
-                  { id: "LIBRARY" as Tab, label: "曲库总览", icon: Music },
-                  { id: "CALENDAR" as Tab, label: "听歌日历", icon: Calendar },
-                  { id: "DIARY" as Tab, label: "音乐日记", icon: BookOpen },
-                  { id: "APPEARANCE" as Tab, label: "外观与播放", icon: Settings },
-                  { id: "ACCOUNTS" as Tab, label: "音源与日志", icon: Settings },
-                ].map((item) => {
+              <nav className="fn-primary-nav" aria-label="主导航"
+                style={{ "--fn-nav-index": primaryNavigation.findIndex((item) => item.id === tab) } as React.CSSProperties}>
+                <span className="fn-nav-slider" aria-hidden="true" />
+                {primaryNavigation.map((item) => {
                   const Icon = item.icon;
-                  const active = tab === item.id;
                   return (
                     <button
+                      type="button"
                       key={item.id}
+                      aria-current={tab === item.id ? "page" : undefined}
                       onClick={() => item.id === "LIBRARY" ? openCollection("search") : setTab(item.id)}
-                      className={`w-full flex items-center justify-between px-4 py-2.5 rounded-2xl text-sm font-medium transition ${
-                        active ? "bg-charcoal text-white shadow-md" : "text-neutral-600 hover:bg-recessed/70"
-                      }`}
+                      className="fn-primary-nav-button flex w-full items-center justify-between px-4 text-sm font-medium"
                     >
                       <span className="flex items-center gap-2.5">
-                        <Icon className="w-4 h-4" />
+                        <Icon className="w-4 h-4" aria-hidden="true" />
                         {item.label}
                       </span>
                       {item.id === "ACCOUNTS" && errorCount > 0 && (
@@ -831,8 +846,12 @@ export default function App() {
               <div className="pt-2 border-t border-neutral-300/60 space-y-1">
                 <div className="flex items-center gap-1">
                   <p className="text-xs font-semibold text-neutral-500 mr-auto">歌单</p>
-                  <button className="fn-icon" title="新建歌单" aria-label="新建歌单" onClick={() => setPlaylistDialog("create")}><Plus size={15} /></button>
-                  <button className="fn-icon" title="导入在线歌单" aria-label="导入在线歌单" onClick={() => setPlaylistDialog("import")}><Download size={15} /></button>
+                  <button type="button" className="fn-button px-2" aria-label="新建歌单" onClick={() => setPlaylistDialog("create")}>
+                    <Plus size={14} />新建
+                  </button>
+                  <button type="button" className="fn-button px-2" aria-label="导入在线歌单" onClick={() => setPlaylistDialog("import")}>
+                    <Download size={14} />导入
+                  </button>
                 </div>
                 <button className="fn-sidebar-row" aria-current={tab === "LIBRARY" && collection === "favorites" ? "page" : undefined}
                   onClick={() => openCollection("favorites")}>
@@ -883,7 +902,7 @@ export default function App() {
             )}
 
             {tab === "APPEARANCE" && (
-              <AppearanceSettings value={appearance} onChange={setAppearance} wallpaper={wallpaper} track={currentTrack} isPlaying={isPlaying}
+              <AppearanceSettings value={appearance} onChange={setAppearance} wallpaper={wallpaper} asciiImage={asciiImage} track={currentTrack} isPlaying={isPlaying}
                 playbackProgress={playbackProgress} lyrics={lyrics} activeLyricIndex={activeLyricIdx}
                 onSeek={seekTo} durationMs={durationMs} />
             )}
@@ -892,7 +911,7 @@ export default function App() {
               <CalendarView
                 history={history}
                 diaries={diaries}
-                onPlayTrack={(t) => playFromList([t], 0)}
+                onPlayTrack={(track, positionMs) => playFromList([track], 0, positionMs)}
                 onJumpToDiary={(date, entry) => {
                   setDraftSlice(null);
                   setDiaryDate(date);
@@ -1038,7 +1057,7 @@ export default function App() {
                     <div>
                       <p className="text-xs font-bold">应用版本与更新 · APP UPDATE</p>
                       <p className="font-mono text-[11px] text-neutral-500 mt-0.5">
-                        当前版本 v0.4.0
+                        当前版本 v{desktopVersion}
                         {updateError && <span className="text-coralSignal"> · {updateError}</span>}
                         {!updateError && updateInfo && (
                           updateInfo.has_update ? (
@@ -1147,12 +1166,14 @@ export default function App() {
           {tab === "LIBRARY" && (
             <aside className="w-60 lg:w-64 xl:w-80 neu-raised rounded-3xl p-4 flex flex-col gap-3 shrink-0 min-h-0">
               <button
-                onClick={() => currentTrack && setMonitorOpen(true)}
-                className="rounded-2xl aspect-square w-full max-h-48 cursor-pointer shrink-0 disabled:cursor-default"
+                onClick={() => currentTrack && setMonitorView("ridgeline")}
+                className="relative rounded-2xl aspect-square w-full max-h-48 cursor-pointer shrink-0 disabled:cursor-default"
                 title="点击展开全屏山脊监听台"
                 disabled={!currentTrack}
               >
-                <PlayerArtwork track={currentTrack} cover={appearance.cover} progress={playbackProgress} />
+                {appearance.monitorArt === "ascii" ? (
+                  <AsciiScreen imageUrl={asciiImage.url} isPlaying={isPlaying} />
+                ) : <PlayerArtwork track={currentTrack} cover={appearance.cover} progress={playbackProgress} />}
               </button>
               <div className="text-center">
                 <p className="text-sm font-bold truncate">{currentTrack?.title ?? "等待播放"}</p>
@@ -1163,6 +1184,7 @@ export default function App() {
               <div className="flex gap-2 shrink-0">
                 <button className="fn-button flex-1 justify-center" aria-pressed={panel === "lyrics"} onClick={() => setPanel("lyrics")}>歌词</button>
                 <button className="fn-button flex-1 justify-center" aria-pressed={panel === "queue"} onClick={() => setPanel("queue")}>队列 {queue.length}</button>
+                <button type="button" className="fn-button flex-1 justify-center" onClick={() => setMonitorView("desk")}>桌搭模式</button>
               </div>
               {panel === "queue" ? (
                 <div className="flex-1 neu-pressed rounded-xl p-2 overflow-y-auto">{queueView}</div>
@@ -1176,8 +1198,8 @@ export default function App() {
 
       {playbackError && <p role="alert" className="text-xs text-coralSignal truncate" title={playbackError}>{playbackError}</p>}
       {/* 底部悬浮深炭黑动态极光播控舱（点击空白/封面可展开全屏监听台） */}
-      <footer
-        onClick={() => currentTrack && setMonitorOpen((v) => !v)}
+      {monitorView !== "desk" && <footer
+        onClick={() => currentTrack && setMonitorView((view) => view ? null : "ridgeline")}
         className={`aurora-bar ${isPlaying ? "playing" : ""} h-[74px] rounded-2xl px-5 flex items-center gap-5 text-white shrink-0 cursor-pointer`}
       >
         <div className="w-40 xl:w-56 flex items-center gap-3 min-w-0 relative z-10">
@@ -1262,7 +1284,7 @@ export default function App() {
             className="w-16 xl:w-24 accent-[var(--fn-accent)] cursor-pointer"
           />
           <button
-            onClick={() => { setTab("LIBRARY"); setMonitorOpen(false); setPanel("queue"); }}
+            onClick={() => { setTab("LIBRARY"); setMonitorView(null); setPanel("queue"); }}
             title="播放队列" aria-label="播放队列"
             className="p-1.5 rounded-lg hover:bg-white/10"
           ><ListMusic className="w-4 h-4" /></button>
@@ -1286,14 +1308,14 @@ export default function App() {
             )}
           </button>
           <button
-            onClick={() => currentTrack && setMonitorOpen((v) => !v)}
-            title={monitorOpen ? "折叠监听台" : "展开全屏监听台"}
+            onClick={() => currentTrack && setMonitorView((view) => view ? null : "ridgeline")}
+            title={monitorView ? "折叠监听台" : "展开全屏监听台"}
             className="p-1.5 rounded-lg hover:bg-white/10"
           >
-            {monitorOpen ? <Minimize2 className="w-4 h-4 text-limeSignal" /> : <Maximize2 className="w-4 h-4 text-neutral-300" />}
+            {monitorView ? <Minimize2 className="w-4 h-4 text-limeSignal" /> : <Maximize2 className="w-4 h-4 text-neutral-300" />}
           </button>
         </div>
-      </footer>
+      </footer>}
       </>}
       {playlistDialog && (
         <PlaylistDialog mode={playlistDialog} onClose={() => setPlaylistDialog(null)} onCreate={savePlaylist}

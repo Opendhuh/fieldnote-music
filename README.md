@@ -9,9 +9,9 @@
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
 - **Android** · 下载 `.apk`，需要 Android 10 或更新版本。
-- **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.2D`），下载以 `-setup.exe` 结尾的安装包。
+- **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.3D`），下载以 `-setup.exe` 结尾的安装包。
 
-> Android 功能以 `main` 分支为准。GPU 渲染的 ASCII 画布和滑动导航属于 `0.6.9-dev`。安装包的功能以对应版本的发行说明为准。
+> 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
 
@@ -26,9 +26,11 @@
 
 ![Fieldnote Music Windows 桌面版预览](https://github.com/user-attachments/assets/ed4dc36d-0b2f-4e84-aa88-469f8ae46ad9)
 
-- **本地曲库与在线歌单** · 拖入音频文件或文件夹即可加入曲库，支持同名 `.lrc` 歌词。可导入 B 站收藏夹、网易云和 QQ 音乐歌单。
+- **本地曲库与在线歌单** · 从「本地」筛选添加文件或文件夹，也可以直接拖入，支持同名 `.lrc` 歌词。侧栏可新建歌单，或导入 B 站收藏夹、网易云和 QQ 音乐歌单。
 - **播放队列与迷你歌词** · 可指定下一首、从托盘切歌，或用置顶迷你播放器查看当前句和下一句歌词。
 - **五频段山脊波形** · 全屏播放页展示实时频谱。播放期间返回控制台或切换到迷你播放器，波形会继续记录。
+- **动态 ASCII 与桌搭模式** · 在「外观与播放 → 屏幕视效 · ASCII」可为监听台和桌搭模式选图。桌搭显示时钟、当前及下一句歌词和播放进度，暂停时 ASCII 画面定格。
+- **滑动导航与日记预览** · 左栏发光滑块跟随当前页面。听歌日历可打开日记全文，查看关联歌曲、回听歌词切片或进入编辑。
 - **外观自定义** · 一键切换「冰川实验室」「深空天文台」「复古示波器」，也可以单独调整封面、边框、进度条和歌词底纹，或导入自己的背景图。
 
 ## 本地开发
@@ -43,7 +45,7 @@ npm ci
 npm run tauri dev
 ```
 
-在 `desktop/` 中运行 `npm run tauri build` 生成安装包。
+在 `desktop/` 中运行 `npm run tauri build -- --bundles nsis` 生成 Windows `.exe` 安装包。
 
 ### Android · Kotlin、Jetpack Compose、Media3
 
