@@ -761,10 +761,8 @@ fn set_mini_player(window: WebviewWindow, state: State<'_, AppState>, enabled: b
 }
 
 #[tauri::command]
-fn set_desk_immersive(window: WebviewWindow, enabled: bool) -> Result<(), String> {
-    #[cfg(windows)]
-    window.set_shadow(!enabled).map_err(|e| e.to_string())?;
-    window.set_decorations(!enabled).map_err(|e| e.to_string())
+fn local_track_path(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    local_library::registered_path(&state, &id).map(|path| path.to_string_lossy().into_owned())
 }
 
 pub fn run() {
@@ -890,7 +888,7 @@ pub fn run() {
             check_app_update,
             open_external_url,
             set_mini_player,
-            set_desk_immersive,
+            local_track_path,
             local_library::pick_local_paths,
             local_library::local_tracks,
             local_library::import_local_paths,

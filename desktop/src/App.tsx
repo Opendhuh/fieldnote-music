@@ -55,6 +55,10 @@ import { AppearanceSettings, PlayerProgress, appearanceStyle, readAppearance } f
 import { CompactPlayer, QueueView } from "./components/QueueView";
 import { LyricsPanel } from "./components/LyricsPanel";
 import { useAppearanceImage } from "./useWallpaper";
+import { WindowChrome } from "./components/WindowChrome";
+import { SourcePicker, TrackMenu, type TrackMenuTarget } from "./components/TrackActions";
+import { checkAudioSource, trackPageUrl, type OpenTrackMenu } from "./trackActions";
+import { appendListeningHistory, legacyHistory, loadListeningHistory, replaceListeningHistory } from "./listeningHistory";
 
 type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS" | "APPEARANCE";
 type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
@@ -69,6 +73,7 @@ const primaryNavigation = [
 ] as const;
 
 interface ScanResult { tracks: Track[]; added: number; skipped: number }
+interface PreparedTrack { stream: ResolvedStream; play: boolean; record: boolean }
 
 function loadPlaylists(): Playlist[] {
   try {
@@ -148,9 +153,15 @@ export default function App() {
   const [favorites, setFavorites] = useState<Track[]>(() => {
     try { return JSON.parse(localStorage.getItem("fn_favorites") || "[]"); } catch { return []; }
   });
-  const [history, setHistory] = useState<PlayHistoryItem[]>(() => {
-    try { return JSON.parse(localStorage.getItem("fn_history") || "[]"); } catch { return []; }
-  });
+  const [history, setHistory] = useState(legacyHistory);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [trackMenu, setTrackMenu] = useState<TrackMenuTarget | null>(null);
+  const [sourcePicker, setSourcePicker] = useState<TrackMenuTarget | null>(null);
+  const [trackNotice, setTrackNotice] = useState("");
+  const noticeTimeout = useRef(0);
+  const currentPlayback = useRef({ queue, currentIndex, currentTrack, priorityCount });
+  currentPlayback.current = { queue, currentIndex, currentTrack, priorityCount };
   const [diaries, setDiaries] = useState<DiaryEntry[]>(() => {
     try { return JSON.parse(localStorage.getItem("fn_diaries") || "[]"); } catch { return []; }
   });
@@ -283,7 +294,14 @@ export default function App() {
   }, []);
 
   useEffect(() => { localStorage.setItem("fn_favorites", JSON.stringify(favorites)); }, [favorites]);
-  useEffect(() => { localStorage.setItem("fn_history", JSON.stringify(history)); }, [history]);
+  useEffect(() => {
+    let active = true;
+    loadListeningHistory().then((saved) => { if (active) setHistory(saved); })
+      .catch(() => { if (active) setHistoryError("听歌记录暂时无法读取。"); })
+      .finally(() => { if (active) setHistoryReady(true); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => () => window.clearTimeout(noticeTimeout.current), []);
   useEffect(() => { localStorage.setItem("fn_diaries", JSON.stringify(diaries)); }, [diaries]);
   useEffect(() => { localStorage.setItem("fn_playlists", JSON.stringify(playlists)); }, [playlists]);
   useEffect(() => { localStorage.setItem("fn_play_mode", playMode); }, [playMode]);
@@ -291,9 +309,10 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (trackMenu || sourcePicker) return;
       if (e.code === "Escape" && !playlistDialog) {
         if (deskImmersive) {
-          void changeDeskImmersive(false);
+          setDeskImmersive(false);
           return;
         }
         if (desk) {
@@ -415,7 +434,7 @@ export default function App() {
     openCollection(id);
   }
 
-  const playFromList = async (list: Track[], idx: number, startMs = 0, priorityRemaining = 0) => {
+  const playFromList = async (list: Track[], idx: number, startMs = 0, priorityRemaining = 0, prepared?: PreparedTrack) => {
     const t = list[idx];
     if (!t) return;
     const request = ++playRequest.current;
@@ -443,7 +462,7 @@ export default function App() {
       .catch(() => {});
 
     try {
-      const resolved = await invoke<ResolvedStream>("resolve_track_stream", {
+      const resolved = prepared?.stream ?? await invoke<ResolvedStream>("resolve_track_stream", {
         track: t, autoFallback: appearance.autoFallback,
       });
       if (request !== playRequest.current || !audio) return;
@@ -453,25 +472,24 @@ export default function App() {
       audioHasSource.current = true;
       audio.src = resolved.proxy_url;
       audio.volume = volume;
-      await audio.play();
+      if (prepared?.play !== false) await audio.play();
       if (request !== playRequest.current) return;
-      // Record to listening calendar
-      setHistory((prev) => [
-        {
-          id: crypto.randomUUID(),
-          track: updatedTrack,
-          played_at: Date.now(),
-          date_key: todayKey(),
-          hour: new Date().getHours(),
-        },
-        ...prev.slice(0, 999),
-      ]);
+      if (!prepared || prepared.record) {
+        const now = new Date();
+        const entry: PlayHistoryItem = {
+          id: crypto.randomUUID(), track: updatedTrack, played_at: now.getTime(), date_key: todayKey(now), hour: now.getHours(),
+        };
+        void appendListeningHistory(entry).catch(() => {
+          setHistoryError("听歌记录写入失败，新增记录可在本次会话导出备份。");
+        }).then(() => setHistory((prev) => [entry, ...prev]));
+      }
     } catch (err) {
       if (request !== playRequest.current) return;
       audioHasSource.current = false;
       setIsPlaying(false);
       setPlaybackError(String(err));
       pushFrontendLog("ERROR", "AUDIO", `播放失败 (${t.title}): ${String(err)}`);
+      if (prepared) throw err;
     } finally {
       if (request === playRequest.current) setLoadingTrack(false);
     }
@@ -551,27 +569,17 @@ export default function App() {
     }
   }
 
-  async function changeDeskImmersive(enabled: boolean) {
-    if (!desk || enabled === deskImmersive) return;
-    await applyWindowChange(async () => {
-      await invoke("set_desk_immersive", { enabled });
-      setDeskImmersive(enabled);
-    });
-  }
-
   async function changeWindow(view: WindowView) {
     if (view === windowView || windowChangingRef.current) return;
     const nextMini = view === "mini-player" || view === "mini-desk";
-    if (nextMini === mini && !deskImmersive) {
+    if (nextMini === mini) {
+      setDeskImmersive(false);
       setWindowView(view);
       return;
     }
     await applyWindowChange(async () => {
-      if (deskImmersive) {
-        await invoke("set_desk_immersive", { enabled: false });
-        setDeskImmersive(false);
-      }
-      if (nextMini !== mini) await invoke("set_mini_player", { enabled: nextMini });
+      await invoke("set_mini_player", { enabled: nextMini });
+      setDeskImmersive(false);
       setWindowView(view);
     });
   }
@@ -581,6 +589,7 @@ export default function App() {
   };
 
   const exportBackupJson = () => {
+    if (!historyReady) return;
     const payload = {
       schema: "fieldnote-backup-v1",
       exported_at: new Date().toISOString(),
@@ -599,7 +608,7 @@ export default function App() {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const data = JSON.parse(String(reader.result || "{}"));
         const lists: Array<[string, (entry: unknown) => boolean]> = [
@@ -626,8 +635,12 @@ export default function App() {
           || lists.some(([key, valid]) => key in data && (!Array.isArray(data[key]) || !data[key].every(valid)))) {
           throw new Error("请选择有效的 Windows 版备份");
         }
+        if (Array.isArray(data.history)) {
+          await replaceListeningHistory(data.history);
+          setHistory(data.history);
+          setHistoryError("");
+        }
         if (Array.isArray(data.favorites)) setFavorites(data.favorites);
-        if (Array.isArray(data.history)) setHistory(data.history);
         if (Array.isArray(data.diaries)) setDiaries(data.diaries);
         if (Array.isArray(data.playlists)) {
           setPlaylists(data.playlists);
@@ -663,6 +676,75 @@ export default function App() {
       prev.some((x) => x.id === t.id) ? prev.filter((x) => x.id !== t.id) : [t, ...prev]
     );
   };
+
+  function showNotice(message: string) {
+    window.clearTimeout(noticeTimeout.current);
+    setTrackNotice(message);
+    noticeTimeout.current = window.setTimeout(() => setTrackNotice(""), 2600);
+  }
+
+  const openTrackMenu: OpenTrackMenu = (event, track, queueIndex) => {
+    event.preventDefault();
+    const anchor = event.currentTarget.closest("button") ?? event.currentTarget.querySelector("button") ?? event.currentTarget;
+    const rect = anchor.getBoundingClientRect();
+    setTrackMenu({ track, queueIndex, anchor, x: event.clientX || rect.left, y: event.clientY || rect.bottom });
+  };
+
+  function closeTrackMenu(restoreFocus = true) {
+    if (restoreFocus && trackMenu?.anchor.isConnected) trackMenu.anchor.focus();
+    setTrackMenu(null);
+  }
+
+  function addTrackToPlaylist(id: string, track: Track) {
+    setPlaylists((lists) => lists.map((list) => list.id === id && !list.tracks.some((item) => item.id === track.id)
+      ? { ...list, tracks: [...list.tracks, track] } : list));
+  }
+
+  async function copyTrack(track: Track, field: "title" | "source") {
+    try {
+      const value = field === "title" ? track.title : track.source === "LOCAL"
+        ? await invoke<string>("local_track_path", { id: track.id }) : trackPageUrl(track);
+      if (!value) throw new Error("找不到该曲目的链接。");
+      await navigator.clipboard.writeText(value);
+      showNotice(field === "title" ? "已复制歌名" : track.source === "LOCAL" ? "已复制文件路径" : "已复制音源链接");
+    } catch {
+      showNotice("复制失败，请重试。");
+    }
+  }
+
+  async function switchTrackSource(target: TrackMenuTarget, candidate: Track) {
+    const request = playRequest.current;
+    const stream = await invoke<ResolvedStream>("resolve_track_stream", { track: candidate, autoFallback: false });
+    await checkAudioSource(stream.proxy_url);
+    if (request !== playRequest.current) throw new Error("播放已切到别的曲目，请重新选择音源。");
+
+    const audio = audioRef.current;
+    const { queue: activeQueue, currentIndex: activeIndex, currentTrack: activeTrack, priorityCount: activePriority } = currentPlayback.current;
+    const oldUrl = audioHasSource.current ? audio?.currentSrc || audio?.src : undefined;
+    const oldPosition = (audio?.currentTime ?? 0) * 1000;
+    const wasPlaying = Boolean(audio && !audio.paused);
+    const sameTrack = activeTrack?.id === target.track.id && (target.queueIndex === undefined || target.queueIndex === activeIndex);
+    const originalIndex = sameTrack ? activeIndex
+      : target.queueIndex !== undefined && activeQueue[target.queueIndex]?.id === target.track.id ? target.queueIndex
+        : activeQueue.findIndex((item) => item.id === target.track.id);
+    const next = [...activeQueue];
+    const index = originalIndex < 0 ? next.length : originalIndex;
+    next[index] = candidate;
+
+    try {
+      await playFromList(next, index, sameTrack ? oldPosition : 0, sameTrack ? activePriority : 0, {
+        stream, play: !sameTrack || !oldUrl || wasPlaying, record: !sameTrack || !oldUrl,
+      });
+    } catch (error) {
+      if (playRequest.current === request + 1 && oldUrl && activeTrack && activeQueue[activeIndex]) {
+        await playFromList(activeQueue, activeIndex, oldPosition, activePriority, {
+          stream: { proxy_url: oldUrl, bitrate_tag: activeTrack.quality_tag, actual_source: activeTrack.source },
+          play: wasPlaying, record: false,
+        }).catch(() => {});
+      }
+      throw error;
+    }
+  }
 
   const openNativeLogin = async (source: string) => {
     try {
@@ -749,15 +831,18 @@ export default function App() {
   }, []);
 
   const queueView = (
-    <QueueView queue={queue} currentIndex={currentIndex} onPlay={(index) => void playFromList(queue, index)} onRemove={removeQueued} />
+    <QueueView queue={queue} currentIndex={currentIndex} onPlay={(index) => void playFromList(queue, index)} onRemove={removeQueued}
+      onTrackMenu={openTrackMenu} />
   );
   const playbackProgress = durationMs > 0 ? positionMs / durationMs : 0;
 
   return (
     <div className={"fn-app relative h-screen w-screen bg-canvas flex flex-col gap-3.5 overflow-hidden " + (desk ? "p-0" : mini ? "p-3" : "p-4")}
       data-theme={appearance.theme} data-frame={appearance.frame} data-lyrics={appearance.lyrics} data-playing={isPlaying}
+      data-window-view={windowView}
       data-wallpaper={Boolean(wallpaper.url)}
       style={appearanceStyle(appearance)}>
+      {!deskImmersive && <WindowChrome onError={showNotice} />}
       {wallpaper.url && !desk && (
         <div className="fn-wallpaper" aria-hidden="true">
           <img src={wallpaper.url} alt="" />
@@ -799,7 +884,7 @@ export default function App() {
           currentLyric={lyrics[activeLyricIdx]?.text} nextLyric={lyrics[activeLyricIdx + 1]?.text}
           onRestore={() => void changeWindow("main")} onPlayer={() => void changeWindow("mini-player")}
           onResize={() => void changeWindow(mini ? "full-desk" : "mini-desk")}
-          onImmersive={(enabled) => void changeDeskImmersive(enabled)}
+          onImmersive={setDeskImmersive}
           onPrevious={playPrev} onToggle={togglePlay} onNext={playNext} onSeek={seekTo} />
       ) : mini ? (
         <CompactPlayer track={currentTrack} isPlaying={isPlaying} position={positionMs} duration={durationMs}
@@ -928,10 +1013,8 @@ export default function App() {
                 scanning={scanning} notice={libraryNotice}
                 onQuery={setQuery} onFilter={(source) => { setSourceFilter(source); void handleSearch(source); }}
                 onSearch={() => void handleSearch()} onScan={(folders) => void pickLocal(folders)}
-                onPlay={(index) => void playFromList(tracks, index)} onFavorite={toggleFav} onQueueNext={queueNext}
-                onAdd={(id, track) => setPlaylists((lists) => lists.map((list) =>
-                  id === list.id && !list.tracks.some((item) => item.id === track.id)
-                    ? { ...list, tracks: [...list.tracks, track] } : list))}
+                onPlay={(index) => void playFromList(tracks, index)} onTrackMenu={openTrackMenu} onFavorite={toggleFav} onQueueNext={queueNext}
+                onAdd={addTrackToPlaylist}
                 onMove={(id, track) => setPlaylists((lists) => lists.map((list) => {
                   if (list.id === collection) return { ...list, tracks: list.tracks.filter((item) => item.id !== track.id) };
                   if (list.id === id && !list.tracks.some((item) => item.id === track.id)) return { ...list, tracks: [...list.tracks, track] };
@@ -951,17 +1034,21 @@ export default function App() {
             )}
 
             {tab === "CALENDAR" && (
-              <CalendarView
-                history={history}
-                diaries={diaries}
-                onPlayTrack={(track, positionMs) => playFromList([track], 0, positionMs)}
-                onJumpToDiary={(date, entry) => {
-                  setDraftSlice(null);
-                  setDiaryDate(date);
-                  setEditingDiary(entry ?? null);
-                  setTab("DIARY");
-                }}
-              />
+              <>
+                {historyError && <p role="status" className="shrink-0 text-xs text-coralSignal">{historyError}</p>}
+                <CalendarView
+                  history={history}
+                  diaries={diaries}
+                  onPlayTrack={(track, positionMs) => playFromList([track], 0, positionMs)}
+                  onTrackMenu={openTrackMenu}
+                  onJumpToDiary={(date, entry) => {
+                    setDraftSlice(null);
+                    setDiaryDate(date);
+                    setEditingDiary(entry ?? null);
+                    setTab("DIARY");
+                  }}
+                />
+              </>
             )}
 
             {tab === "DIARY" && (
@@ -1079,7 +1166,7 @@ export default function App() {
                       className="hidden"
                     />
                     <button
-                      onClick={exportBackupJson}
+                      onClick={exportBackupJson} disabled={!historyReady}
                       className="bg-charcoal text-white text-xs px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 hover:opacity-90"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -1245,7 +1332,8 @@ export default function App() {
         onClick={() => currentTrack && setMonitorOpen((open) => !open)}
         className={`aurora-bar ${isPlaying ? "playing" : ""} h-[74px] rounded-2xl px-5 flex items-center gap-5 text-white shrink-0 cursor-pointer`}
       >
-        <div className="w-40 xl:w-56 flex items-center gap-3 min-w-0 relative z-10">
+        <div className="w-40 xl:w-56 flex items-center gap-3 min-w-0 relative z-10"
+          onContextMenu={(event) => { if (currentTrack) openTrackMenu(event, currentTrack, currentIndex); }}>
           <div className="w-11 h-11 rounded-xl bg-neutral-800 overflow-hidden shrink-0">
             {currentTrack?.cover_url && (
               <img
@@ -1369,6 +1457,17 @@ export default function App() {
             savePlaylist(imported.name, imported.tracks);
           }} />
       )}
+      {trackMenu && <TrackMenu key={`${trackMenu.track.id}:${trackMenu.x}:${trackMenu.y}`}
+        target={trackMenu} playlists={playlists} favorite={favorites.some((track) => track.id === trackMenu.track.id)}
+        onClose={closeTrackMenu}
+        onFavorite={() => { toggleFav(trackMenu.track); closeTrackMenu(); }}
+        onAdd={(id) => { addTrackToPlaylist(id, trackMenu.track); closeTrackMenu(); showNotice("已添加到歌单"); }}
+        onCopy={(field) => { void copyTrack(trackMenu.track, field); closeTrackMenu(); }}
+        onChangeSource={() => { setSourcePicker(trackMenu); closeTrackMenu(false); }} />}
+      {sourcePicker && <SourcePicker track={sourcePicker.track}
+        onClose={() => { if (sourcePicker.anchor.isConnected) sourcePicker.anchor.focus(); setSourcePicker(null); }}
+        onApply={(candidate) => switchTrackSource(sourcePicker, candidate)} />}
+      {trackNotice && <p className="fn-track-notice" role="status">{trackNotice}</p>}
     </div>
   );
 }

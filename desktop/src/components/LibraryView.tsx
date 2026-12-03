@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Download, FolderOpen, Heart, ListPlus, Music, Plus, Search, Trash2 } from "lucide-react";
 import { formatMs, OnlineSource, Playlist, Track } from "../types";
+import type { OpenTrackMenu } from "../trackActions";
 
 export type SourceFilter = Track["source"] | null;
 
@@ -29,6 +30,7 @@ interface LibraryProps {
   onSearch: () => void;
   onScan: (folders: boolean) => void;
   onPlay: (index: number) => void;
+  onTrackMenu: OpenTrackMenu;
   onFavorite: (track: Track) => void;
   onQueueNext: (track: Track) => void;
   onAdd: (playlistId: string, track: Track) => void;
@@ -116,8 +118,9 @@ export function LibraryView(props: LibraryProps) {
           )}
           {props.tracks.map((track, index) => (
             <li key={track.id}>
-              <div className={"flex items-center gap-1 px-2 rounded-xl " + (props.activeId === track.id ? "neu-pressed" : "hover:bg-recessed/50")}>
-                <button className="flex flex-1 min-w-0 items-center gap-2 text-left p-2" onClick={() => props.onPlay(index)}>
+              <div className={"flex items-center gap-1 px-2 rounded-xl " + (props.activeId === track.id ? "neu-pressed" : "hover:bg-recessed/50")}
+                onContextMenu={(event) => props.onTrackMenu(event, track)}>
+                <button className="flex flex-1 min-w-0 items-center gap-2 text-left p-2" aria-haspopup="menu" onClick={() => props.onPlay(index)}>
                   <Music size={14} className={props.activeId === track.id ? "text-limeSignal" : "text-neutral-500"} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{track.title}</span>

@@ -4,22 +4,25 @@ import { Track, formatMs } from "../types";
 import { PlayerProgress, Appearance } from "./AppearanceSettings";
 import { PlayerArtwork } from "./PlayerArtwork";
 import { DotMatrixTime } from "./DotMatrixTime";
+import type { OpenTrackMenu } from "../trackActions";
 
 interface QueueProps {
   queue: Track[];
   currentIndex: number;
   onPlay: (index: number) => void;
   onRemove: (index: number) => void;
+  onTrackMenu: OpenTrackMenu;
 }
 
-export function QueueView({ queue, currentIndex, onPlay, onRemove }: QueueProps) {
+export function QueueView({ queue, currentIndex, onPlay, onRemove, onTrackMenu }: QueueProps) {
   if (!queue.length) return <p className="p-3 text-center text-xs text-neutral-500">播放一首歌，或将曲目加入队列。</p>;
   return (
     <ol className="space-y-1" aria-label="播放队列">
       {queue.map((track, index) => (
-        <li key={track.id + "/" + index} className="flex items-center gap-1 hover:bg-raised/60 rounded-lg">
+        <li key={track.id + "/" + index} className="flex items-center gap-1 hover:bg-raised/60 rounded-lg"
+          onContextMenu={(event) => onTrackMenu(event, track, index)}>
           <button className="min-w-0 flex-1 text-left px-2 py-1.5 text-xs truncate"
-            aria-current={currentIndex === index ? "true" : undefined} onClick={() => onPlay(index)} title={track.title}>
+            aria-current={currentIndex === index ? "true" : undefined} onClick={() => onPlay(index)} title={track.title} aria-haspopup="menu">
             <span className="font-mono mr-2 text-neutral-500">{index + 1}</span>
             <span className={currentIndex === index ? "font-bold" : ""}>{track.title}</span>
           </button>

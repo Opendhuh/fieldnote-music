@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "fieldnote-music-desktop"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "axum",
  "bytes",

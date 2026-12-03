@@ -120,6 +120,60 @@
 .fn-app .aurora-bar .fn-icon:hover { background-color: #ffffff22; }
 
 .fn-app { --fn-motion: paused; isolation: isolate; }
+.fn-window-chrome {
+  display: flex;
+  flex: 0 0 1.55rem;
+  margin: -1rem -1rem -0.875rem;
+  position: relative;
+  z-index: 1;
+  user-select: none;
+}
+.fn-app[data-window-view="mini-player"] .fn-window-chrome { margin: -0.75rem -0.75rem -0.875rem; }
+.fn-app:is([data-window-view="mini-desk"], [data-window-view="full-desk"]) .fn-window-chrome { margin: 0 0 -0.875rem; background: #08100e; color: #d9e7dc; }
+.fn-window-drag { flex: 1; min-width: 0; }
+.fn-window-chrome button { display: grid; width: 2.35rem; place-items: center; }
+.fn-window-chrome button:hover { background-color: rgb(var(--fn-recessed, 220 225 230) / 0.65); }
+.fn-window-chrome button:last-child:hover { background-color: #be3c47; color: white; }
+.fn-window-chrome button:focus-visible { outline-offset: -2px; }
+
+.fn-calendar-date { color-scheme: inherit; padding-block: 0.3rem; }
+.fn-calendar-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-height: 2.65rem;
+  border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 0.6rem;
+  font-size: 0.75rem;
+}
+.fn-calendar-cell span { font-size: 0.65rem; }
+.fn-calendar-cell[data-activity="true"] { background: color-mix(in srgb, var(--fn-accent) 12%, transparent); }
+.fn-calendar-cell:hover, .fn-calendar-cell[aria-pressed="true"] { border-color: color-mix(in srgb, var(--fn-accent) 70%, currentColor); }
+.fn-calendar-cell[aria-pressed="true"] { background: color-mix(in srgb, var(--fn-accent) 24%, transparent); }
+
+.fn-track-menu, .fn-source-picker {
+  color: inherit;
+  background: rgb(var(--fn-raised, 238 241 245));
+  box-shadow: 0 12px 36px #080b1260;
+}
+.fn-track-menu {
+  position: fixed;
+  z-index: 45;
+  width: 12.5rem;
+  max-height: calc(100vh - 12px);
+  padding: 0.35rem;
+  overflow: auto;
+  border-radius: 0.8rem;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.fn-track-menu button { display: block; text-align: left; width: 100%; padding: 0.5rem; border-radius: 0.45rem; font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-track-menu button:hover:enabled, .fn-track-menu button:focus-visible { background: color-mix(in srgb, var(--fn-accent) 20%, transparent); outline-offset: -2px; }
+.fn-track-menu button:disabled { opacity: 0.45; }
+.fn-source-picker { margin: auto; width: min(40rem, calc(100% - 2rem)); border-radius: 1.2rem; }
+.fn-source-picker::backdrop { background: #03080db3; }
+.fn-track-notice { position: absolute; z-index: 46; bottom: 6rem; left: 50%; transform: translateX(-50%); padding: 0.55rem 0.9rem; border-radius: 0.55rem; background: #182021; color: white; font-size: 0.8rem; box-shadow: 0 4px 16px #0005; }
 .fn-app[data-playing="true"] { --fn-motion: running; }
 .fn-app[data-wallpaper="true"] { --fn-raised-opacity: 0.88; --fn-recessed-opacity: 0.82; }
 .fn-wallpaper {
