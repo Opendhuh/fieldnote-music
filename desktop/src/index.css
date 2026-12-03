@@ -137,21 +137,100 @@
 .fn-window-chrome button:focus-visible { outline-offset: -2px; }
 
 .fn-calendar-date { color-scheme: inherit; padding-block: 0.3rem; }
+.fn-calendar-month-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; flex: none; }
+.fn-calendar-status {
+  margin-left: auto;
+  padding: 0.25rem 0.45rem;
+  font: 0.7rem/1.2 "Share Tech Mono", ui-monospace, monospace;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 0.35rem;
+  white-space: nowrap;
+}
+.fn-calendar-status strong { font-weight: 700; }
 .fn-calendar-cell {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.1rem;
-  min-height: 2.65rem;
+  gap: 0.05rem;
+  min-height: 2.2rem;
   border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
-  border-radius: 0.6rem;
+  border-radius: 0.4rem;
+  background: rgb(var(--fn-raised, 238 241 245) / 0.55);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 1px 1px #0002;
   font-size: 0.75rem;
 }
-.fn-calendar-cell span { font-size: 0.65rem; }
-.fn-calendar-cell[data-activity="true"] { background: color-mix(in srgb, var(--fn-accent) 12%, transparent); }
-.fn-calendar-cell:hover, .fn-calendar-cell[aria-pressed="true"] { border-color: color-mix(in srgb, var(--fn-accent) 70%, currentColor); }
-.fn-calendar-cell[aria-pressed="true"] { background: color-mix(in srgb, var(--fn-accent) 24%, transparent); }
+.fn-calendar-cell[data-activity="false"] { color: color-mix(in srgb, currentColor 64%, transparent); }
+.fn-calendar-cell[data-activity="true"]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #62e6ea;
+  box-shadow: 0 0 5px #39d8e2a0;
+}
+.fn-calendar-tracks { font: 0.64rem/1.1 "Share Tech Mono", ui-monospace, monospace; white-space: nowrap; }
+.fn-calendar-cell:hover { border-color: #42b6bf; }
+.fn-calendar-cell[aria-pressed="true"] {
+  color: inherit;
+  border-color: #56bec8;
+  background: radial-gradient(ellipse at 50% 85%, #28bbca2b, #28bbca0b 85%), rgb(var(--fn-raised, 238 241 245));
+  box-shadow: inset 0 0 7px #53d7e327, 0 0 8px #3dc4d240;
+}
+
+.fn-year-heatmap {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+  height: clamp(9rem, 33vh, 17rem);
+  padding: 0.75rem;
+  border: 1px solid #ffffff13;
+  border-radius: 0.85rem;
+  background: #111317;
+  box-shadow: inset 0 2px 8px #000b;
+  color: #a3b8c0;
+  font-family: "Share Tech Mono", ui-monospace, monospace;
+}
+.fn-heatmap-header, .fn-heatmap-readout { display: flex; align-items: center; gap: 0.45rem; }
+.fn-heatmap-header { justify-content: space-between; }
+.fn-heatmap-header h3 { font-size: 0.78rem; font-weight: 700; white-space: nowrap; color: #cedadf; }
+.fn-heatmap-header h3 span { color: #9badb5; }
+.fn-heatmap-readout { font-size: 0.7rem; white-space: nowrap; }
+.fn-heatmap-readout strong { color: #e0f6f7; }
+.fn-heatmap-legend { display: flex; gap: 0.22rem; }
+.fn-heatmap-legend .fn-heatmap-dot { width: 0.43rem; }
+.fn-heatmap-body { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0.25rem; }
+.fn-heatmap-months, .fn-heatmap-grid { display: grid; grid-template-columns: repeat(var(--fn-heatmap-weeks), minmax(0, 1fr)); column-gap: clamp(1px, 0.17vw, 3px); }
+.fn-heatmap-months { font-size: clamp(0.55rem, 0.8vw, 0.7rem); white-space: nowrap; }
+.fn-heatmap-grid { flex: 1; min-height: 0; grid-template-rows: repeat(7, minmax(0, 1fr)); grid-auto-flow: column; }
+.fn-heatmap-day { display: grid; place-items: center; min-width: 0; border-radius: 2px; }
+.fn-heatmap-dot { display: block; width: 100%; max-width: 0.8rem; aspect-ratio: 1; border-radius: 2px; background: #292f37; }
+.fn-heatmap-dot[data-level="1"] { background: #24525a; }
+.fn-heatmap-dot[data-level="2"] { background: #258994; box-shadow: 0 0 3px #39b7c65c; }
+.fn-heatmap-dot[data-level="3"] { background: #35c1cb; box-shadow: 0 0 4px #42e1ed70; }
+.fn-heatmap-dot[data-level="4"] { background: #6cf4f4; box-shadow: 0 0 5px #57f0f5a0; }
+.fn-heatmap-day:is(:hover, [aria-pressed="true"]) .fn-heatmap-dot { outline: 1px solid #b2fbff; outline-offset: 1px; }
+.fn-year-heatmap .fn-heatmap-day:focus-visible { outline: 1px solid #90f5fa; outline-offset: 1px; }
+@media (max-height: 720px) {
+  .fn-year-heatmap { height: clamp(9rem, 24vh, 11rem); }
+}
+
+.fn-calendar-overview { display: grid; gap: 0.45rem; margin-bottom: 0.7rem; }
+.fn-month-matrices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem; }
+.fn-month-matrix { display: grid; align-content: start; gap: 0.35rem; min-width: 0; padding: 0.35rem; color: #b7cbd0; background: #14191e; border: 1px solid #ffffff18; border-radius: 0.35rem; }
+.fn-month-matrix:hover { border-color: #56bec8; }
+.fn-month-matrix-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.15rem; font-size: 0.62rem; white-space: nowrap; }
+.fn-month-matrix-heading > span { font-family: "Share Tech Mono", ui-monospace, monospace; }
+.fn-month-matrix-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(6, 0.28rem); gap: 2px; }
+.fn-month-matrix-grid .fn-heatmap-dot { width: 0.28rem; }
+.fn-calendar-diary-card { display: grid; gap: 0.45rem; flex: none; max-height: 11rem; overflow-y: auto; padding: 0.7rem; border-radius: 0.75rem; }
+.fn-calendar-diary-add { justify-self: start; padding: 0.3rem 0.5rem; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
 
 .fn-track-menu, .fn-source-picker {
   color: inherit;

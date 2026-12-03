@@ -1,7 +1,9 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play, Plus } from "lucide-react";
 import { PlayHistoryItem, DiaryEntry, Track, formatMs, todayKey } from "../types";
 import type { OpenTrackMenu } from "../trackActions";
+import { decodeHtmlEntities } from "../decodeHtmlEntities";
+import { AnnualListeningHeatmap, MonthlyListeningMatrices, calendarMonth } from "./ListeningHeatmap";
 
 interface Props {
   history: PlayHistoryItem[];
@@ -44,7 +46,7 @@ function DiaryPreview({ entry, onClose, onEdit, onPlayTrack }: {
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{entry.content || "这篇日记没有正文。"}</p>
           {(track || entry.slice_lyric || entry.slice_ms != null) && (
             <div className="neu-pressed space-y-2 rounded-2xl p-3 text-xs">
-              {track && <p className="break-words font-semibold">{track.title} · {track.artist}</p>}
+              {track && <p className="break-words font-semibold">{decodeHtmlEntities(track.title)} · {decodeHtmlEntities(track.artist)}</p>}
               {entry.slice_lyric && <blockquote className="whitespace-pre-wrap break-words">{entry.slice_lyric}</blockquote>}
               <div className="flex flex-wrap items-center gap-2">
                 {entry.slice_ms != null && <span className="font-mono tabular-nums">{formatMs(entry.slice_ms)}</span>}
@@ -67,14 +69,14 @@ function DiaryPreview({ entry, onClose, onEdit, onPlayTrack }: {
 }
 
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
+const trackCount = (count: number) => `${String(count).padStart(2, "0")} TRK`;
 
 export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, onTrackMenu, onJumpToDiary }) => {
   const [selectedDay, setSelectedDay] = useState<string>(todayKey());
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [showYear, setShowYear] = useState(false);
   const [year, month] = selectedDay.split("-").map(Number);
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const firstColumn = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+  const { leading, days } = useMemo(() => calendarMonth(year, month), [year, month]);
 
   const dailyMap = useMemo(() => {
     const map: Record<string, PlayHistoryItem[]> = Object.create(null);
@@ -85,21 +87,18 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
     return map;
   }, [history]);
 
-  const monthCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of history) {
-      const key = item.date_key.slice(0, 7);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return counts;
-  }, [history]);
+  const dayCounts = useMemo(() => new Map(Object.entries(dailyMap).map(([date, rows]) => [date, rows.length])), [dailyMap]);
   const diaryDates = useMemo(() => new Set(diaries.map((entry) => entry.date_key)), [diaries]);
-  const years = new Set([year, new Date().getFullYear()]);
-  for (const key of [...monthCounts.keys(), ...diaryDates]) {
-    const recordedYear = Number(key.slice(0, 4));
-    if (recordedYear >= 1900 && recordedYear <= 9999) years.add(recordedYear);
-  }
-  const monthKey = selectedDay.slice(0, 7);
+  const years = useMemo(() => {
+    const values = new Set([year, new Date().getFullYear()]);
+    for (const key of [...dayCounts.keys(), ...diaryDates]) {
+      const recordedYear = Number(key.slice(0, 4));
+      if (recordedYear >= 1900 && recordedYear <= 9999) values.add(recordedYear);
+    }
+    return [...values].sort((a, b) => b - a);
+  }, [year, dayCounts, diaryDates]);
+  const monthTotal = days.reduce((sum, date) => sum + (dayCounts.get(date) ?? 0), 0);
+  const activeDays = days.filter((date) => dayCounts.has(date)).length;
 
   const selectedItems = dailyMap[selectedDay] || [];
   const selectedDiaries = diaries.filter((d) => d.date_key === selectedDay);
@@ -108,9 +107,9 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
     setSelectedDay(date);
     setShowYear(false);
   };
-  const move = (delta: number) => {
-    const date = showYear ? new Date(year + delta, month - 1, 1) : new Date(year, month - 1 + delta, 1);
-    if (date.getFullYear() >= 1900 && date.getFullYear() <= 9999) setSelectedDay(todayKey(date));
+  const shiftMonth = (delta: number) => {
+    const date = new Date(year, month - 1 + delta, 1);
+    if (date.getFullYear() >= 1900 && date.getFullYear() <= 9999) chooseDate(todayKey(date));
   };
 
   return (
@@ -121,49 +120,50 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
           <input type="date" className="fn-input fn-calendar-date" aria-label="跳转到日期" min="1900-01-01" max="9999-12-31"
             value={selectedDay} onChange={(event) => { if (event.currentTarget.value && event.currentTarget.validity.valid) chooseDate(event.currentTarget.value); }} />
           <button type="button" className="fn-button" onClick={() => chooseDate(todayKey())}>今天</button>
-          <button type="button" className="fn-button" aria-pressed={showYear} onClick={() => setShowYear((value) => !value)}>全年</button>
+          <button type="button" className="fn-button" aria-expanded={showYear} aria-controls="listening-year-months"
+            onClick={() => setShowYear((value) => !value)}>全年</button>
           <button type="button" className="fn-button bg-charcoal text-white" onClick={() => onJumpToDiary(selectedDay)}>写日记</button>
         </header>
-        <div className="flex items-center gap-2 shrink-0">
-          <button type="button" className="fn-icon" aria-label={showYear ? "上一年" : "上个月"} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
-          {showYear ? (
-            <select className="fn-input" aria-label="选择年份" value={year}
-              onChange={(event) => setSelectedDay(todayKey(new Date(Number(event.currentTarget.value), month - 1, 1)))}>
-              {[...years].sort((a, b) => b - a).map((value) => <option key={value} value={value}>{value} 年</option>)}
-            </select>
-          ) : <span className="text-sm font-bold">{year} 年 {month} 月</span>}
-          <button type="button" className="fn-icon" aria-label={showYear ? "下一年" : "下个月"} onClick={() => move(1)}><ChevronRight size={16} /></button>
-          {!showYear && <span className="ml-auto text-xs text-neutral-500">{monthCounts.get(monthKey) ?? 0} 次播放</span>}
+        <div className="fn-calendar-month-bar">
+          <button type="button" className="fn-icon" aria-label="上个月" onClick={() => shiftMonth(-1)}><ChevronLeft size={16} /></button>
+          <span className="text-sm font-bold whitespace-nowrap">{year} 年 {month} 月</span>
+          <button type="button" className="fn-icon" aria-label="下个月" onClick={() => shiftMonth(1)}><ChevronRight size={16} /></button>
+          <span className="fn-calendar-status" aria-label={`本月 ${monthTotal} 次播放，${activeDays} 天有记录`}>
+            MONTH: <strong>{monthTotal} TRK</strong> <span aria-hidden="true">·</span> ACTIVE: <strong>{activeDays} DAYS</strong>
+          </span>
         </div>
         <div className="fn-calendar-grid flex-1 overflow-y-auto min-h-0">
-          {showYear ? (
-            <div className="grid grid-cols-3 gap-1.5" aria-label={`${year} 年的月份`}>
-              {Array.from({ length: 12 }, (_, index) => {
-                const date = todayKey(new Date(year, index, 1));
-                const count = monthCounts.get(date.slice(0, 7)) ?? 0;
-                return <button key={date} type="button" className="fn-calendar-cell" data-activity={count > 0}
-                  onClick={() => chooseDate(date)}><strong>{index + 1} 月</strong><span>{count} 次</span></button>;
-              })}
-            </div>
-          ) : (
-            <div className="grid grid-cols-7 gap-1" aria-label={`${month} 月的日期`}>
-              {weekdays.map((day) => <span key={day} className="py-1 text-center text-xs text-neutral-500">{day}</span>)}
-              {Array.from({ length: firstColumn }, (_, index) => <span key={index} aria-hidden="true" />)}
-              {Array.from({ length: daysInMonth }, (_, index) => {
-                const day = index + 1;
-                const date = `${monthKey}-${String(day).padStart(2, "0")}`;
-                const count = dailyMap[date]?.length ?? 0;
-                const hasDiary = diaryDates.has(date);
-                return <button key={date} type="button" className="fn-calendar-cell" data-activity={count > 0}
-                  aria-pressed={selectedDay === date} aria-label={`${date}，${count} 次播放${hasDiary ? "，有日记" : ""}`}
-                  onClick={() => chooseDate(date)}>
-                  <strong>{day}{hasDiary && <span className="ml-1 text-coralSignal" aria-hidden="true">·</span>}</strong>
-                  {count > 0 && <span>{count} 次</span>}
-                </button>;
-              })}
+          {showYear && (
+            <div id="listening-year-months" className="fn-calendar-overview">
+              <div className="flex items-center gap-1.5">
+                <button type="button" className="fn-icon" aria-label="上一年" disabled={year <= 1900}
+                  onClick={() => setSelectedDay(todayKey(new Date(year - 1, month - 1, 1)))}><ChevronLeft size={16} /></button>
+                <select className="fn-input" aria-label="选择年份" value={year}
+                  onChange={(event) => setSelectedDay(todayKey(new Date(Number(event.currentTarget.value), month - 1, 1)))}>
+                  {years.map((value) => <option key={value} value={value}>{value} 年</option>)}
+                </select>
+                <button type="button" className="fn-icon" aria-label="下一年" disabled={year >= 9999}
+                  onClick={() => setSelectedDay(todayKey(new Date(year + 1, month - 1, 1)))}><ChevronRight size={16} /></button>
+              </div>
+              <MonthlyListeningMatrices year={year} counts={dayCounts} onSelect={chooseDate} />
             </div>
           )}
+          <div className="grid grid-cols-7 gap-1" aria-label={`${month} 月的日期`}>
+            {weekdays.map((day) => <span key={day} className="py-1 text-center text-xs text-neutral-500">{day}</span>)}
+            {Array.from({ length: leading }, (_, index) => <span key={index} aria-hidden="true" />)}
+            {days.map((date, index) => {
+              const count = dayCounts.get(date) ?? 0;
+              const hasDiary = diaryDates.has(date);
+              return <button key={date} type="button" className="fn-calendar-cell" data-activity={count > 0}
+                aria-pressed={selectedDay === date} aria-label={`${date}，${count} 次播放${hasDiary ? "，有日记" : ""}`}
+                onClick={() => chooseDate(date)}>
+                <strong>{index + 1}{hasDiary && <span className="ml-1 text-coralSignal" aria-hidden="true">·</span>}</strong>
+                {count > 0 && <span className="fn-calendar-tracks">{trackCount(count)}</span>}
+              </button>;
+            })}
+          </div>
         </div>
+        <AnnualListeningHeatmap year={year} selectedDay={selectedDay} counts={dayCounts} onSelect={chooseDate} />
       </div>
 
       {/* Right Daily Record & Diary Summary */}
@@ -176,25 +176,31 @@ export const CalendarView: React.FC<Props> = ({ history, diaries, onPlayTrack, o
           {selectedItems.length === 0 ? (
             <p className="text-xs text-neutral-400 text-center mt-8">当日暂无播放记录</p>
           ) : (
-            selectedItems.map((item) => (
-              <button type="button" aria-haspopup="menu"
-                key={item.id}
-                onClick={() => onPlayTrack(item.track)}
-                onContextMenu={(event) => onTrackMenu(event, item.track)}
-                className="neu-pressed block w-full rounded-xl px-3 py-2 text-left hover:opacity-90"
-              >
-                <p className="text-xs font-semibold truncate">{item.track.title}</p>
-                <p className="font-mono text-[10px] text-neutral-500 mt-0.5">
-                  {new Date(item.played_at).toTimeString().slice(0, 5)} · {item.track.source}
-                </p>
-              </button>
-            ))
+            selectedItems.map((item) => {
+              const title = decodeHtmlEntities(item.track.title);
+              return (
+                <button type="button" aria-haspopup="menu"
+                  key={item.id}
+                  onClick={() => onPlayTrack(item.track)}
+                  onContextMenu={(event) => onTrackMenu(event, { ...item.track, title })}
+                  title={title}
+                  className="neu-pressed block w-full rounded-xl px-3 py-2 text-left hover:opacity-90"
+                >
+                  <p className="text-xs font-semibold truncate">{title}</p>
+                  <p className="font-mono text-[10px] text-neutral-500 mt-0.5">
+                    {new Date(item.played_at).toTimeString().slice(0, 5)} · {item.track.source}
+                  </p>
+                </button>
+              );
+            })
           )}
         </div>
-        <div className="border-t border-neutral-300/60 pt-3 max-h-44 overflow-y-auto">
-          <p className="text-xs font-bold mb-2">当日音乐日记摘要</p>
+        <div className="fn-calendar-diary-card neu-pressed">
+          <h4 className="text-xs font-bold">当日音乐日记摘要</h4>
           {selectedDiaries.length === 0 ? (
-            <p className="text-xs text-neutral-400">这天还没有写下随笔</p>
+            <button className="fn-button fn-calendar-diary-add" type="button" onClick={() => onJumpToDiary(selectedDay)}>
+              <Plus size={13} aria-hidden="true" />写随笔
+            </button>
           ) : (
             <ul className="space-y-2">
               {selectedDiaries.map((entry) => (
