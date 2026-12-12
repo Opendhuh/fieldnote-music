@@ -7,6 +7,7 @@ import { LyricsPanel } from "./LyricsPanel";
 import type { LyricLine, Track } from "../types";
 import type { AppearanceImage } from "../useWallpaper";
 import { asciiFields, asciiModes, asciiPresets, asciiTuning, defaultAscii, readAsciiSettings, type AsciiSettings } from "../asciiSettings";
+import { storageKeys } from "../services/storage";
 import { AsciiScreen } from "./AsciiScreen";
 
 const themes = {
@@ -91,7 +92,7 @@ export function normalizeAppearance(saved: Partial<Appearance> | null): Appearan
 
 export function readAppearance(): Appearance {
   try {
-    return normalizeAppearance(JSON.parse(localStorage.getItem("fn_appearance") ?? "{}"));
+    return normalizeAppearance(JSON.parse(localStorage.getItem(storageKeys.appearance) ?? "{}"));
   } catch {
     return defaultAppearance;
   }

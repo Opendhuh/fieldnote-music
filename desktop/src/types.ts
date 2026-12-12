@@ -1,3 +1,4 @@
+export type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
 export type OnlineSource = "BILI" | "NCM" | "QQ";
 
 export interface Track {

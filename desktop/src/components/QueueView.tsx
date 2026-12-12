@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Maximize2, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
-import { Track, formatMs } from "../types";
+import { Track, formatMs, type PlayMode } from "../types";
 import { PlayerProgress, Appearance } from "./AppearanceSettings";
 import { PlayerArtwork } from "./PlayerArtwork";
 import { DotMatrixTime } from "./DotMatrixTime";
@@ -39,7 +39,7 @@ interface CompactProps {
   isPlaying: boolean;
   position: number;
   duration: number;
-  mode: "LIST" | "SINGLE" | "SHUFFLE";
+  mode: PlayMode;
   appearance: Appearance;
   expanded: boolean;
   windowChanging: boolean;

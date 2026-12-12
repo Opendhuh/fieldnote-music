@@ -1,9 +1,9 @@
 import { normalizeAppearance, type Appearance } from "./components/AppearanceSettings";
 import { replaceListeningHistory, serializeHistory } from "./listeningHistory";
 import { maxImageBytes, replaceImages, validateImage, type AppearanceImages } from "./useWallpaper";
-import type { DiaryEntry, PlayHistoryItem, Playlist, Track } from "./types";
+import type { DiaryEntry, PlayHistoryItem, Playlist, PlayMode, Track } from "./types";
+import { storageKeys } from "./services/storage";
 
-export type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
 export interface DesktopData {
   favorites: Track[];
   history: PlayHistoryItem[];
@@ -165,12 +165,12 @@ export async function readBackup(file: File): Promise<BackupPreview> {
 export function restoreBackup(data: Partial<DesktopData>, previousImages: AppearanceImages) {
   return serializeHistory(async () => {
     const updates = [
-      ["fn_favorites", JSON.stringify(data.favorites)],
-      ["fn_diaries", JSON.stringify(data.diaries)],
-      ["fn_playlists", JSON.stringify(data.playlists)],
-      ["fn_appearance", JSON.stringify(data.appearance)],
-      ["fn_play_mode", data.playMode],
-      ["fn_volume", data.volume?.toString()],
+      [storageKeys.favorites, JSON.stringify(data.favorites)],
+      [storageKeys.diaries, JSON.stringify(data.diaries)],
+      [storageKeys.playlists, JSON.stringify(data.playlists)],
+      [storageKeys.appearance, JSON.stringify(data.appearance)],
+      [storageKeys.playMode, data.playMode],
+      [storageKeys.volume, data.volume?.toString()],
     ] as const;
     const undo: Array<() => void | Promise<unknown>> = [];
     try {
