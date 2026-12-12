@@ -55,27 +55,29 @@ function openHistory() {
   return database;
 }
 
-function serialize<T>(run: (db: IDBDatabase) => Promise<T>): Promise<T> {
-  const result = pending.then(async () => run(await openHistory()));
+export function serializeHistory<T>(run: () => Promise<T>): Promise<T> {
+  const result = pending.then(run);
   pending = result.catch(() => {});
   return result;
 }
 
 export function loadListeningHistory() {
-  return serialize(async (db) => {
+  return serializeHistory(async () => {
+    const db = await openHistory();
     const request = await storeRequest(db, "readonly", (store) => store.getAll());
     return (request.result as PlayHistoryItem[]).sort((a, b) => b.played_at - a.played_at);
   });
 }
 
 export function appendListeningHistory(entry: PlayHistoryItem) {
-  return serialize((db) => storeRequest(db, "readwrite", (store) => { store.put(entry); }));
+  return serializeHistory(async () => storeRequest(await openHistory(), "readwrite", (store) => { store.put(entry); }));
 }
 
-export function replaceListeningHistory(entries: PlayHistoryItem[]) {
-  return serialize((db) => storeRequest(db, "readwrite", (store) => {
+// Called within the same serialized operation as the other restore writes.
+export async function replaceListeningHistory(entries: PlayHistoryItem[]) {
+  return storeRequest(await openHistory(), "readwrite", (store) => {
     store.clear();
-    for (const entry of entries) store.put(entry);
-  }));
+    for (const entry of entries) store.add(entry);
+  });
 }
 

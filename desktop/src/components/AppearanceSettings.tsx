@@ -74,21 +74,24 @@ const presets: { name: string; settings: VisualSettings }[] = [
   { name: "复古示波器", settings: { theme: "alpine", accent: "mint", frame: "black", progress: "oscilloscope", lyrics: "scan", cover: "cassette" } },
 ];
 
+export function normalizeAppearance(saved: Partial<Appearance> | null): Appearance {
+  const state = { ...defaultAppearance };
+  for (const field of visualFields) {
+    const value = saved?.[field];
+    if (typeof value === "string" && Object.prototype.hasOwnProperty.call(options[field], value)) {
+      Object.assign(state, { [field]: value });
+    }
+  }
+  if (typeof saved?.autoFallback === "boolean") state.autoFallback = saved.autoFallback;
+  state.ascii = readAsciiSettings(saved?.ascii);
+  if (typeof saved?.wallpaperBlur === "number" && Number.isFinite(saved.wallpaperBlur)) state.wallpaperBlur = Math.max(0, Math.min(30, saved.wallpaperBlur));
+  if (typeof saved?.wallpaperDim === "number" && Number.isFinite(saved.wallpaperDim)) state.wallpaperDim = Math.max(0.15, Math.min(0.85, saved.wallpaperDim));
+  return state;
+}
+
 export function readAppearance(): Appearance {
   try {
-    const saved = JSON.parse(localStorage.getItem("fn_appearance") ?? "{}");
-    const state = { ...defaultAppearance };
-    for (const field of visualFields) {
-      const value = saved?.[field];
-      if (typeof value === "string" && Object.prototype.hasOwnProperty.call(options[field], value)) {
-        Object.assign(state, { [field]: value });
-      }
-    }
-    if (typeof saved?.autoFallback === "boolean") state.autoFallback = saved.autoFallback;
-    state.ascii = readAsciiSettings(saved?.ascii);
-    if (Number.isFinite(saved?.wallpaperBlur)) state.wallpaperBlur = Math.max(0, Math.min(30, saved.wallpaperBlur));
-    if (Number.isFinite(saved?.wallpaperDim)) state.wallpaperDim = Math.max(0.15, Math.min(0.85, saved.wallpaperDim));
-    return state;
+    return normalizeAppearance(JSON.parse(localStorage.getItem("fn_appearance") ?? "{}"));
   } catch {
     return defaultAppearance;
   }

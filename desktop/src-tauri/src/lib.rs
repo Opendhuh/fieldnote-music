@@ -25,6 +25,7 @@ use tauri::{
 
 mod local_library;
 mod online_library;
+mod updates;
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
@@ -622,98 +623,6 @@ async fn capture_login_cookies(app: AppHandle, state: State<'_, AppState>, sourc
     state.log(&app, "INFO", "AUTH", format!("成功捕获 {} 登录凭证并已持久化保存", source));
     Ok(true)
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UpdateInfo {
-    pub current_version: String,
-    pub latest_version: String,
-    pub has_update: bool,
-    pub release_notes: String,
-    pub download_url: String,
-}
-
-fn is_newer_version(latest: &str, current: &str) -> bool {
-    let parse = |s: &str| -> Vec<u32> {
-        s.trim_start_matches(['v', 'V'])
-            .split('.')
-            .filter_map(|p| p.parse::<u32>().ok())
-            .collect()
-    };
-    let l = parse(latest);
-    let c = parse(current);
-    let max_len = l.len().max(c.len());
-    for i in 0..max_len {
-        let lv = *l.get(i).unwrap_or(&0);
-        let cv = *c.get(i).unwrap_or(&0);
-        if lv != cv {
-            return lv > cv;
-        }
-    }
-    false
-}
-
-#[tauri::command]
-async fn check_app_update(app: AppHandle, state: State<'_, AppState>) -> Result<UpdateInfo, String> {
-    let current = app.package_info().version.to_string();
-    let api_url = "https://api.github.com/repos/Opendhuh/fieldnote-music/releases/latest";
-
-    state.log(&app, "INFO", "UPDATE", format!("正在检查更新 (当前版本 v{})...", current));
-
-    let resp = state
-        .client
-        .get(api_url)
-        .header("User-Agent", UA)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| format!("网络请求失败: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("GitHub API 返回状态码: {}", resp.status()));
-    }
-
-    let v: Value = resp.json().await.map_err(|e| format!("解析版本信息失败: {}", e))?;
-    let tag_name = v["tag_name"].as_str().unwrap_or(current.as_str()).to_string();
-    let release_notes = v["body"].as_str().unwrap_or("暂无更新说明").to_string();
-    let html_url = v["html_url"]
-        .as_str()
-        .unwrap_or("https://github.com/Opendhuh/fieldnote-music/releases")
-        .to_string();
-
-    // 优先匹配 Windows 安装包 (.exe)，找不到则回退到 Release 页面
-    let download_url = v["assets"]
-        .as_array()
-        .and_then(|arr| {
-            arr.iter().find_map(|a| {
-                let name = a["name"].as_str().unwrap_or("").to_lowercase();
-                if name.ends_with(".exe") {
-                    a["browser_download_url"].as_str().map(|s| s.to_string())
-                } else {
-                    None
-                }
-            })
-        })
-        .unwrap_or(html_url);
-
-    let has_update = is_newer_version(&tag_name, current.as_str());
-    state.log(
-        &app,
-        "INFO",
-        "UPDATE",
-        if has_update {
-            format!("发现新版本: {} (当前 v{})", tag_name, current)
-        } else {
-            format!("当前已是最新版本 (v{})", current)
-        },
-    );
-
-    Ok(UpdateInfo {
-        current_version: format!("v{}", current),
-        latest_version: tag_name,
-        has_update,
-        release_notes,
-        download_url,
-    })
-}
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
@@ -722,8 +631,8 @@ fn open_external_url(url: String) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
+        std::process::Command::new("explorer.exe")
+            .arg(&url)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
@@ -885,7 +794,7 @@ pub fn run() {
             fetch_lyrics,
             open_login_window,
             capture_login_cookies,
-            check_app_update,
+            updates::check_app_update,
             open_external_url,
             set_mini_player,
             local_track_path,

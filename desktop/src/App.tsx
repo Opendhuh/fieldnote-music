@@ -23,7 +23,6 @@ import {
   Maximize2,
   Minimize2,
   Download,
-  Upload,
   Repeat1,
   Shuffle,
   RefreshCw,
@@ -48,6 +47,8 @@ import {
 import { SpectralMonitor, SpectralRidgeline } from "./components/SpectralMonitor";
 import { DeskMode } from "./components/DeskMode";
 import { createRidgelineHistory, recordRidgelinePeaks, ridgelineBin, type RidgelineHistory } from "./ridgelineHistory";
+import { BackupPanel } from "./components/BackupPanel";
+import type { DesktopData, PlayMode } from "./desktopBackup";
 import { CalendarView } from "./components/CalendarView";
 import { DiaryView } from "./components/DiaryView";
 import { LibraryView, PlaylistDialog, BiliFolder, SourceFilter } from "./components/LibraryView";
@@ -58,10 +59,9 @@ import { useAppearanceImage } from "./useWallpaper";
 import { WindowChrome } from "./components/WindowChrome";
 import { SourcePicker, TrackMenu, type TrackMenuTarget } from "./components/TrackActions";
 import { checkAudioSource, trackPageUrl, type OpenTrackMenu } from "./trackActions";
-import { appendListeningHistory, legacyHistory, loadListeningHistory, replaceListeningHistory } from "./listeningHistory";
+import { appendListeningHistory, legacyHistory, loadListeningHistory } from "./listeningHistory";
 
 type Tab = "LIBRARY" | "CALENDAR" | "DIARY" | "ACCOUNTS" | "APPEARANCE";
-type PlayMode = "LIST" | "SINGLE" | "SHUFFLE";
 type WindowView = "main" | "mini-player" | "mini-desk" | "full-desk";
 
 const primaryNavigation = [
@@ -83,15 +83,6 @@ function loadPlaylists(): Playlist[] {
   }
 }
 
-function isTrack(value: unknown): value is Track {
-  if (!value || typeof value !== "object") return false;
-  const track = value as Partial<Track>;
-  return typeof track.id === "string" && typeof track.source_id === "string"
-    && typeof track.title === "string" && typeof track.artist === "string"
-    && typeof track.cover_url === "string" && typeof track.quality_tag === "string"
-    && typeof track.duration_ms === "number" && ["LOCAL", "BILI", "QQ", "NCM"].some((source) => source === track.source);
-}
-
 function downloadText(filename: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const link = document.createElement("a");
@@ -101,7 +92,7 @@ function downloadText(filename: string, text: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 interface UpdateInfo {
-  current_version: string;
+  direct_download: boolean;
   latest_version: string;
   has_update: boolean;
   release_notes: string;
@@ -132,7 +123,10 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [positionMs, setPositionMs] = useState(0);
   const [durationMs, setDurationMs] = useState(0);
-  const [volume, setVolume] = useState(0.85);
+  const [volume, setVolume] = useState(() => {
+    const saved = Number(localStorage.getItem("fn_volume") ?? "0.85");
+    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 0.85;
+  });
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [playbackError, setPlaybackError] = useState("");
   const [loadingTrack, setLoadingTrack] = useState(false);
@@ -155,6 +149,7 @@ export default function App() {
   });
   const [history, setHistory] = useState(legacyHistory);
   const [historyReady, setHistoryReady] = useState(false);
+  const [historyReadError, setHistoryReadError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [trackMenu, setTrackMenu] = useState<TrackMenuTarget | null>(null);
   const [sourcePicker, setSourcePicker] = useState<TrackMenuTarget | null>(null);
@@ -179,14 +174,13 @@ export default function App() {
     return mode === "SINGLE" || mode === "SHUFFLE" ? mode : "LIST";
   });
   const [logLevel, setLogLevel] = useState("ALL");
-  const [backupTip, setBackupTip] = useState('');
-  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateError, setUpdateError] = useState("");
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
+    setUpdateInfo(null);
     setUpdateError("");
     try {
       const info = await invoke<UpdateInfo>("check_app_update");
@@ -297,13 +291,17 @@ export default function App() {
   useEffect(() => {
     let active = true;
     loadListeningHistory().then((saved) => { if (active) setHistory(saved); })
-      .catch(() => { if (active) setHistoryError("听歌记录暂时无法读取。"); })
+      .catch(() => { if (active) setHistoryReadError("听歌记录读取失败，请重启后重试。"); })
       .finally(() => { if (active) setHistoryReady(true); });
     return () => { active = false; };
   }, []);
   useEffect(() => () => window.clearTimeout(noticeTimeout.current), []);
   useEffect(() => { localStorage.setItem("fn_diaries", JSON.stringify(diaries)); }, [diaries]);
   useEffect(() => { localStorage.setItem("fn_playlists", JSON.stringify(playlists)); }, [playlists]);
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = volume;
+    localStorage.setItem("fn_volume", String(volume));
+  }, [volume]);
   useEffect(() => { localStorage.setItem("fn_play_mode", playMode); }, [playMode]);
   useEffect(() => { localStorage.setItem("fn_appearance", JSON.stringify(appearance)); }, [appearance]);
 
@@ -471,7 +469,6 @@ export default function App() {
       pendingSeek.current = startMs / 1000;
       audioHasSource.current = true;
       audio.src = resolved.proxy_url;
-      audio.volume = volume;
       if (prepared?.play !== false) await audio.play();
       if (request !== playRequest.current) return;
       if (!prepared || prepared.record) {
@@ -588,76 +585,30 @@ export default function App() {
     setPlayMode((m) => (m === "LIST" ? "SINGLE" : m === "SINGLE" ? "SHUFFLE" : "LIST"));
   };
 
-  const exportBackupJson = () => {
-    if (!historyReady) return;
-    const payload = {
-      schema: "fieldnote-backup-v1",
-      exported_at: new Date().toISOString(),
-      favorites,
-      history,
-      diaries,
-      playlists,
-    };
-    downloadText(`fieldnote-backup-${todayKey()}.json`, JSON.stringify(payload, null, 2), "application/json");
-    pushFrontendLog("INFO", "BACKUP", `已导出数据备份 (${favorites.length}收藏 / ${history.length}记录 / ${diaries.length}日记)`);
-    setBackupTip("已导出 JSON 备份");
-    setTimeout(() => setBackupTip(""), 2200);
-  };
-
-  const importBackupJson = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const data = JSON.parse(String(reader.result || "{}"));
-        const lists: Array<[string, (entry: unknown) => boolean]> = [
-          ["favorites", isTrack],
-          ["history", (value) => {
-            const entry = value as Partial<PlayHistoryItem> | null;
-            return Boolean(entry && typeof entry.id === "string" && isTrack(entry.track)
-              && typeof entry.date_key === "string" && typeof entry.played_at === "number" && typeof entry.hour === "number");
-          }],
-          ["diaries", (value) => {
-            const entry = value as Partial<DiaryEntry> | null;
-            return Boolean(entry && typeof entry.id === "string" && typeof entry.date_key === "string"
-              && typeof entry.created_at === "number" && typeof entry.mood === "string"
-              && typeof entry.content === "string" && (entry.track === undefined || isTrack(entry.track)));
-          }],
-          ["playlists", (value) => {
-            const entry = value as Partial<Playlist> | null;
-            return Boolean(entry && typeof entry.id === "string" && typeof entry.name === "string"
-              && Array.isArray(entry.tracks) && entry.tracks.every(isTrack));
-          }],
-        ];
-        if (data?.schema !== "fieldnote-backup-v1" || String(data.platform ?? "").startsWith("android")
-          || !lists.some(([key]) => key in data)
-          || lists.some(([key, valid]) => key in data && (!Array.isArray(data[key]) || !data[key].every(valid)))) {
-          throw new Error("请选择有效的 Windows 版备份");
-        }
-        if (Array.isArray(data.history)) {
-          await replaceListeningHistory(data.history);
-          setHistory(data.history);
-          setHistoryError("");
-        }
-        if (Array.isArray(data.favorites)) setFavorites(data.favorites);
-        if (Array.isArray(data.diaries)) setDiaries(data.diaries);
-        if (Array.isArray(data.playlists)) {
-          setPlaylists(data.playlists);
-          if (!["search", "favorites", "local"].includes(collection)) setCollection("search");
-        }
-        pushFrontendLog("INFO", "BACKUP", `成功导入备份文件: ${file.name}`);
-        setBackupTip("导入成功！");
-        setTimeout(() => setBackupTip(""), 2200);
-      } catch (err) {
-        setBackupTip(String(err));
-        pushFrontendLog("ERROR", "BACKUP", `导入备份失败: ${String(err)}`);
-      }
-    };
-    reader.onerror = () => setBackupTip("备份文件读取失败");
-    reader.readAsText(file);
-    e.target.value = "";
-  };
+  function applyBackup(data: Partial<DesktopData>) {
+    if (data.favorites) setFavorites(data.favorites);
+    if (data.history) {
+      setHistory(data.history);
+      setHistoryError("");
+    }
+    if (data.diaries) {
+      setDiaries(data.diaries);
+      setEditingDiary(null);
+      setDraftSlice(null);
+    }
+    if (data.playlists) {
+      setPlaylists(data.playlists);
+      if (!["search", "favorites", "local"].includes(collection)) setCollection("search");
+    }
+    if (data.appearance) setAppearance(data.appearance);
+    if (data.playMode) setPlayMode(data.playMode);
+    if (data.volume !== undefined) setVolume(data.volume);
+    if (data.images) {
+      wallpaper.restored(data.images.wallpaper);
+      asciiImage.restored(data.images.ascii);
+    }
+    pushFrontendLog("INFO", "BACKUP", "桌面端备份已恢复");
+  }
 
   const playPrev = () => {
     if (!queue.length) return;
@@ -1035,7 +986,7 @@ export default function App() {
 
             {tab === "CALENDAR" && (
               <>
-                {historyError && <p role="status" className="shrink-0 text-xs text-coralSignal">{historyError}</p>}
+                {(historyReadError || historyError) && <p role="status" className="shrink-0 text-xs text-coralSignal">{historyReadError || historyError}</p>}
                 <CalendarView
                   history={history}
                   diaries={diaries}
@@ -1148,40 +1099,15 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* 本地数据备份与跨端互通 */}
-                <div className="neu-raised rounded-3xl px-5 py-3.5 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-bold">本地数据与跨端备份 · LOCAL VAULT</p>
-                    <p className="font-mono text-[11px] text-neutral-500 mt-0.5">
-                      收藏 {favorites.length} 首 · 听歌记录 {history.length} 条 · 音乐日记 {diaries.length} 篇
-                      {backupTip ? ` · ${backupTip}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={importInputRef}
-                      type="file"
-                      accept=".json"
-                      onChange={importBackupJson}
-                      className="hidden"
-                    />
-                    <button
-                      onClick={exportBackupJson} disabled={!historyReady}
-                      className="bg-charcoal text-white text-xs px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 hover:opacity-90"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      导出数据备份 (JSON)
-                    </button>
-                    <button
-                      onClick={() => importInputRef.current?.click()}
-                      className="neu-raised-sm text-charcoal text-xs font-semibold px-3.5 py-1.5 rounded-xl flex items-center gap-1.5"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      导入备份
-                    </button>
-                  </div>
-                </div>
-{/* 应用版本与更新检查 */}
+                <BackupPanel
+                  current={{ favorites, history, diaries, playlists, appearance, playMode, volume,
+                    images: { wallpaper: wallpaper.image, ascii: asciiImage.image } }}
+                  ready={historyReady && !wallpaper.busy && !asciiImage.busy}
+                  readError={historyReadError || (wallpaper.readFailed || asciiImage.readFailed ? "无法读取已保存的图片，请重启后重试。" : "")}
+                  onRestore={applyBackup}
+                  onDownload={downloadText}
+                />
+                {/* 应用版本与更新检查 */}
                 <div className="neu-raised rounded-3xl px-5 py-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-4">
                     <div>
@@ -1195,7 +1121,7 @@ export default function App() {
                               {" "}· 发现新版本 {updateInfo.latest_version}
                             </span>
                           ) : (
-                            <span> · 已是最新版本 ({updateInfo.latest_version})</span>
+                            <span> · 暂无更新 · 最新正式版 {updateInfo.latest_version}</span>
                           )
                         )}
                       </p>
@@ -1207,7 +1133,7 @@ export default function App() {
                           className="bg-limeSignal text-charcoal text-xs font-bold px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 hover:opacity-90"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          下载 {updateInfo.latest_version}
+                          {updateInfo.direct_download ? "下载" : "查看发布页"} {updateInfo.latest_version}
                         </button>
                       )}
                       <button
@@ -1406,11 +1332,7 @@ export default function App() {
             max={1}
             step={0.02}
             value={volume}
-            onChange={(e) => {
-              const v = parseFloat(e.target.value);
-              setVolume(v);
-              if (audioRef.current) audioRef.current.volume = v;
-            }}
+            onChange={(e) => setVolume(Number(e.target.value))}
             aria-label="音量"
             className="w-16 xl:w-24 accent-[var(--fn-accent)] cursor-pointer"
           />
