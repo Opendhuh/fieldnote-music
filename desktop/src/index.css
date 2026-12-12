@@ -777,7 +777,6 @@
 .fn-lyric-line:hover .fn-lyric-slice, .fn-lyric-line:focus-within .fn-lyric-slice { opacity: 1; }
 .fn-app:is([data-theme="night"], [data-theme="deep"]) .fn-lyric-line:not([data-active="true"]) { color: #bdc9d6; }
 
-@keyframes fn-wave-mark { 50% { transform: translate(-50%, -50%) scaleY(calc(1 + var(--fn-mark-boost) * 0.42)); } }
 @keyframes fn-pulse-mark {
   0%, 68%, 100% { opacity: 0.62; transform: translate(-50%, -50%) scaleY(0.83); }
   30% { opacity: 1; transform: translate(-50%, -50%) scaleY(1.32); }
@@ -789,7 +788,7 @@
 @keyframes fn-pointer-breathe { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.85; } }
 
 .fn-player-progress { position: relative; display: grid; place-items: center; width: 100%; height: 2.75rem; min-width: 0; }
-.fn-progress-track { position: relative; width: calc(100% - 10px); height: 1.35rem; }
+.fn-progress-track { position: relative; width: calc(100% - 16px); height: 1.35rem; }
 .fn-progress-marks { position: absolute; inset: 0; }
 .fn-progress-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); border-radius: 4px; background: #ffffff35; }
 .fn-progress-mark[data-passed="true"] { background: var(--fn-accent); }
@@ -801,10 +800,6 @@
 .fn-progress-pointer::after {
   content: ""; position: absolute; inset: -2px; border-radius: inherit;
   box-shadow: 0 0 7px var(--fn-accent); animation: fn-pointer-breathe 1.8s ease-in-out infinite var(--fn-motion);
-}
-[data-style="wave"] .fn-progress-mark { width: clamp(1px, 1.05%, 5px); height: var(--fn-mark-height); }
-[data-style="wave"] .fn-progress-mark[data-near="true"] {
-  animation: fn-wave-mark 1.8s ease-in-out var(--fn-mark-delay) infinite var(--fn-motion);
 }
 [data-style="pulse"] .fn-progress-mark { width: clamp(2px, 2.55%, 10px); height: calc(40% + var(--fn-mark-height) * 0.29); }
 [data-style="pulse"] .fn-progress-mark[data-passed="true"] {

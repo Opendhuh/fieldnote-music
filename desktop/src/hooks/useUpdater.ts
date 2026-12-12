@@ -32,9 +32,10 @@ export function useUpdater() {
   };
 
   const handleOpenUpdateUrl = (url: string) => {
-    invoke("open_external_url", { url }).catch((err) =>
-      pushFrontendLog("ERROR", "UPDATE", `打开下载链接失败: ${String(err)}`)
-    );
+    invoke("open_external_url", { url }).catch((err) => {
+      setUpdateError("无法打开浏览器，请手动访问 GitHub 发布页");
+      pushFrontendLog("ERROR", "UPDATE", `打开下载链接失败: ${String(err)}`);
+    });
   };
 
   return { checkingUpdate, updateInfo, updateError, handleCheckUpdate, handleOpenUpdateUrl };

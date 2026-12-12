@@ -1,3 +1,4 @@
+import type { RidgelineHistory } from "../ridgelineHistory";
 import { useState } from "react";
 import { Maximize2, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, X } from "lucide-react";
 import { Track, formatMs, type PlayMode } from "../types";
@@ -35,6 +36,7 @@ export function QueueView({ queue, currentIndex, onPlay, onRemove, onTrackMenu }
 }
 
 interface CompactProps {
+  history: React.RefObject<RidgelineHistory>;
   track: Track | null;
   isPlaying: boolean;
   position: number;
@@ -94,7 +96,7 @@ export function CompactPlayer(props: CompactProps) {
       <div className="fn-mini-progress rounded-lg px-2 flex items-center gap-2 shrink-0">
         <DotMatrixTime value={formatMs(props.position)} />
         <div className="flex-1 relative min-w-0">
-          <PlayerProgress appearance={props.appearance} seedKey={props.track?.id ?? "idle"}
+          <PlayerProgress history={props.history} durationMs={props.duration} appearance={props.appearance} seedKey={props.track?.id ?? "idle"}
             progress={progress} isPlaying={props.isPlaying}
             onSeek={(part) => props.onSeek(part * props.duration)} />
         </div>

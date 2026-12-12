@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Download, FolderOpen, Heart, ListPlus, Music, Plus, Search, Trash2 } from "lucide-react";
+import { Download, FolderOpen, Heart, ListPlus, Music, Plus, Search, Trash2, Play, Tv, Disc3 } from "lucide-react";
 import { formatMs, OnlineSource, Playlist, Track } from "../types";
+import { TrackCover } from "./TrackCover";
 import type { OpenTrackMenu } from "../trackActions";
 
 export type SourceFilter = Track["source"] | null;
 
+const sourceIcons = { BILI: Tv, LOCAL: FolderOpen, NCM: Disc3, QQ: Music };
 const sources: { value: SourceFilter; label: string }[] = [
   { value: null, label: "全部" },
   { value: "BILI", label: "B 站" },
@@ -53,30 +55,38 @@ export function LibraryView(props: LibraryProps) {
   const favorites = new Set(props.favorites.map((track) => track.id));
 
   return (
-    <>
-      <form onSubmit={(event) => { event.preventDefault(); props.onSearch(); }} className="neu-pressed rounded-2xl px-4 py-2 flex items-center gap-3">
-        <Search className="w-4 h-4 text-neutral-500" />
-        <input value={props.query} onChange={(event) => props.onQuery(event.target.value)}
-          aria-label="搜索曲库" placeholder="搜索歌曲、歌手或文件名" className="flex-1 min-w-0 bg-transparent outline-none text-sm" />
+    <div className="fn-library neu-raised">
+      <form onSubmit={(event) => { event.preventDefault(); props.onSearch(); }} className="fn-search flex items-center gap-3">
+        <label className="neu-pressed flex items-center gap-3 flex-1 min-w-0">
+          <Search className="w-4 h-4 text-neutral-500" />
+          <input value={props.query} onChange={(event) => props.onQuery(event.target.value)}
+            aria-label="搜索曲库" placeholder="搜索歌曲、歌手或文件名" className="flex-1 min-w-0 bg-transparent outline-none text-sm" />
+        </label>
         <button type="submit" className="bg-charcoal text-white text-xs px-4 py-1.5 rounded-xl">
           {props.searching ? "搜索中…" : "搜索"}
         </button>
       </form>
-      {search && (
-        <div className="flex flex-wrap gap-2" aria-label="音源筛选">
-          {sources.map(({ value, label }) => (
-            <button key={label} type="button" aria-pressed={value === props.filter} onClick={() => props.onFilter(value)}
-              className={"px-3 py-1.5 rounded-full text-xs " + (value === props.filter ? "bg-charcoal text-white" : "neu-raised-sm")}>
-              {label}
-            </button>
-          ))}
+      {!local && (
+        <div className="fn-filters" aria-label="音源筛选">
+          {sources.map(({ value, label }) => {
+            const Icon = value && sourceIcons[value];
+            return (
+              <button key={label} type="button" aria-pressed={value === props.filter} onClick={() => props.onFilter(value)}
+                className={"px-3 py-1.5 rounded-full text-xs " + (value === props.filter ? "bg-charcoal text-white" : "neu-raised-sm")}>
+                {Icon ? <Icon size={15} /> : <i className="fn-led" />}{label}
+              </button>
+            );
+          })}
         </div>
       )}
 
-      <section className="flex-1 neu-raised rounded-3xl p-4 flex flex-col min-h-0">
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          <h2 className="text-sm font-bold mr-auto truncate">{title}</h2>
-          <span className="font-mono text-xs text-neutral-500">{props.tracks.length} 首</span>
+      <section className="flex-1 flex flex-col min-h-0">
+        <div className="fn-list-head flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-bold truncate">{title}</h2>
+          <span className="text-xs text-neutral-500 mr-auto">({props.tracks.length} 首)</span>
+          {!!props.tracks.length && <button className="fn-button fn-play-all" onClick={() => props.onPlay(0)}>
+            <Play size={13} fill="currentColor" />全部播放
+          </button>}
           {(local || localSearch) && (
             <>
               <button className="fn-button" disabled={props.scanning} onClick={() => props.onScan(false)}><Plus size={14} />添加文件</button>
@@ -108,12 +118,12 @@ export function LibraryView(props: LibraryProps) {
             <button className="fn-button" onClick={() => setDeleting(false)}>取消</button>
           </div>
         )}
-        <ul className="flex-1 overflow-y-auto space-y-1 pr-1">
+        <ul className="fn-tracks flex-1 overflow-y-auto">
           {props.tracks.length === 0 && (
             <li className="text-sm text-neutral-500 p-5 text-center">
               {local ? "请选择音频文件，或将文件或文件夹拖入窗口。"
                 : localSearch ? "搜索本地音乐，或添加音频文件／文件夹。"
-                : search ? "搜索曲目后，结果会显示在这里。" : "曲目列表为空。"}
+                : search ? "搜索曲目后，结果会显示在这里。" : props.filter ? "这个音源下暂无曲目，选择「全部」查看完整列表。" : "曲目列表为空。"}
             </li>
           )}
           {props.tracks.map((track, index) => (
@@ -121,11 +131,14 @@ export function LibraryView(props: LibraryProps) {
               <div className={"flex items-center gap-1 px-2 rounded-xl " + (props.activeId === track.id ? "neu-pressed" : "hover:bg-recessed/50")}
                 onContextMenu={(event) => props.onTrackMenu(event, track)}>
                 <button className="flex flex-1 min-w-0 items-center gap-2 text-left p-2" aria-haspopup="menu" onClick={() => props.onPlay(index)}>
-                  <Music size={14} className={props.activeId === track.id ? "text-limeSignal" : "text-neutral-500"} />
+                  <TrackCover track={track} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{track.title}</span>
-                    <span className="block truncate text-xs text-neutral-500">{track.source} · {track.artist}</span>
+                    <span className="block truncate text-sm font-semibold">
+                      {props.activeId === track.id && <span className="fn-eq" aria-hidden="true"><i /><i /><i /><i /></span>}
+                      {track.title}</span>
+                    <span className="block truncate text-xs text-neutral-500">{track.artist}</span>
                   </span>
+                  <span className="fn-source-chip" title={track.source}>{sources.find(item => item.value === track.source)?.label ?? track.source}</span>
                   {track.duration_ms > 0 && <span className="font-mono text-xs text-neutral-500">{formatMs(track.duration_ms)}</span>}
                 </button>
                 <button className="fn-icon" title="切换收藏" aria-label={"收藏 " + track.title}
@@ -162,7 +175,7 @@ export function LibraryView(props: LibraryProps) {
           ))}
         </ul>
       </section>
-    </>
+    </div>
   );
 }
 

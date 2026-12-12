@@ -1,5 +1,8 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ImagePlus } from "lucide-react";
+import { WaveProgress } from "./WaveProgress";
+import { formatMs } from "../types";
+import type { RidgelineHistory } from "../ridgelineHistory";
 import { RidgelineProgress } from "./RidgelineProgress";
 import { OscilloscopeProgress } from "./OscilloscopeProgress";
 import { PlayerArtwork } from "./PlayerArtwork";
@@ -11,8 +14,8 @@ import { storageKeys } from "../services/storage";
 import { AsciiScreen } from "./AsciiScreen";
 
 const themes = {
-  cool: "冷灰仪表",
-  night: "暗夜控制台",
+  cool: "陶瓷白",
+  night: "石墨黑",
   paper: "暖纸手账",
   orange: "工业灰橙",
   glacier: "冰川白",
@@ -63,13 +66,15 @@ export interface Appearance {
 }
 
 export const defaultAppearance: Appearance = {
-  theme: "cool", accent: "lime", frame: "normal", progress: "aurora",
+  theme: "cool", accent: "lime", frame: "normal", progress: "wave",
   lyrics: "dots", cover: "square", autoFallback: true, wallpaperBlur: 16, wallpaperDim: 0.45, ascii: defaultAscii,
 };
 
 type VisualSettings = Pick<Appearance, keyof typeof options>;
 const visualFields = Object.keys(options) as Array<keyof VisualSettings>;
 const presets: { name: string; settings: VisualSettings }[] = [
+  { name: "陶瓷白 · 声波", settings: { theme: "cool", accent: "lime", frame: "normal", progress: "wave", lyrics: "dots", cover: "square" } },
+  { name: "石墨黑 · 声波", settings: { theme: "night", accent: "cyan", frame: "normal", progress: "wave", lyrics: "dots", cover: "square" } },
   { name: "冰川实验室", settings: { theme: "glacier", accent: "glacier", frame: "ice", progress: "caliper", lyrics: "terrain", cover: "cd" } },
   { name: "深空天文台", settings: { theme: "deep", accent: "cyan", frame: "titanium", progress: "stars", lyrics: "stars", cover: "paper" } },
   { name: "复古示波器", settings: { theme: "alpine", accent: "mint", frame: "black", progress: "oscilloscope", lyrics: "scan", cover: "cassette" } },
@@ -107,6 +112,7 @@ export function appearanceStyle(appearance: Appearance): CSSProperties {
 }
 
 interface SettingsProps {
+  history: React.RefObject<RidgelineHistory>;
   value: Appearance;
   onChange: (next: Appearance) => void;
   wallpaper: AppearanceImage;
@@ -146,7 +152,7 @@ function Swatch({ colors }: { colors: [string, string] }) {
   );
 }
 
-export function AppearanceSettings({ value, onChange, wallpaper, asciiImage, track, isPlaying, playbackProgress, lyrics, activeLyricIndex, onSeek, durationMs }: SettingsProps) {
+export function AppearanceSettings({ history, value, onChange, wallpaper, asciiImage, track, isPlaying, playbackProgress, lyrics, activeLyricIndex, onSeek, durationMs }: SettingsProps) {
   const [previewLyrics, setPreviewLyrics] = useState(false);
   const [sampleProgress, setSampleProgress] = useState(0.68);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -311,7 +317,7 @@ export function AppearanceSettings({ value, onChange, wallpaper, asciiImage, tra
             )}
           </div>
           <div className="aurora-bar rounded-xl px-3">
-            <PlayerProgress appearance={value} seedKey={track?.id ?? "preview"} progress={progress} isPlaying={isPlaying}
+            <PlayerProgress history={history} durationMs={track ? durationMs : 0} appearance={value} seedKey={track?.id ?? "preview"} progress={progress} isPlaying={isPlaying}
               onSeek={(next) => track ? onSeek(next * durationMs) : setSampleProgress(next)} />
           </div>
         </div>
@@ -320,7 +326,7 @@ export function AppearanceSettings({ value, onChange, wallpaper, asciiImage, tra
   );
 }
 
-const markCounts = { wave: 52, pulse: 28, caliper: 41, stars: 34 };
+const markCounts = { pulse: 28, caliper: 41, stars: 34 };
 type MarkStyle = keyof typeof markCounts;
 
 function ProgressMarks({ style, seedKey, progress }: { style: MarkStyle; seedKey: string; progress: number }) {
@@ -330,7 +336,7 @@ function ProgressMarks({ style, seedKey, progress }: { style: MarkStyle; seedKey
     return Array.from({ length: markCounts[style] }, (_, index) => {
       const sample = Math.abs(Math.imul(seed || 1, (index + 7) * 31) % 100) / 100;
       return {
-        position: (index + (style === "wave" || style === "pulse" ? 0.5 : 0)) / (markCounts[style] - (style === "wave" || style === "pulse" ? 0 : 1)),
+        position: (index + (style === "pulse" ? 0.5 : 0)) / (markCounts[style] - (style === "pulse" ? 0 : 1)),
         height: 22 + sample * 72,
         delay: style === "pulse" ? (index - markCounts.pulse) * 0.062 : -index * 0.18,
       };
@@ -340,16 +346,13 @@ function ProgressMarks({ style, seedKey, progress }: { style: MarkStyle; seedKey
   return (
     <span className="fn-progress-marks">
       {marks.map(({ position, height, delay }, index) => {
-        const boost = Math.max(0, 1 - Math.abs(position - progress) * markCounts.wave / 5);
         return (
           <span className="fn-progress-mark" key={index}
             data-major={index % 5 === 0}
             data-passed={progress > 0 && position <= progress}
-            data-near={style === "wave" && boost > 0}
             style={{
               "--fn-mark-height": height + "%",
               "--fn-mark-delay": delay + "s",
-              "--fn-mark-boost": boost,
               left: position * 100 + "%",
             } as CSSProperties} />
         );
@@ -359,6 +362,8 @@ function ProgressMarks({ style, seedKey, progress }: { style: MarkStyle; seedKey
 }
 
 interface ProgressProps {
+  durationMs: number;
+  history?: React.RefObject<RidgelineHistory>;
   appearance: Appearance;
   seedKey: string;
   progress: number;
@@ -366,15 +371,23 @@ interface ProgressProps {
   onSeek: (part: number) => void;
 }
 
-export function PlayerProgress({ appearance, seedKey, progress, isPlaying, onSeek }: ProgressProps) {
+export function PlayerProgress({ appearance, seedKey, progress, isPlaying, onSeek, durationMs, history }: ProgressProps) {
   const value = Math.max(0, Math.min(1, progress));
-  if (appearance.progress === "aurora") {
-    return <RidgelineProgress seedKey={seedKey} progress={value} isPlaying={isPlaying} onSeek={onSeek} accent={accentColors[appearance.accent]} />;
-  }
+  const [hover, setHover] = useState<number | null>(null);
+  const accent = accentColors[appearance.accent];
   return (
-    <div className="fn-player-progress" data-style={appearance.progress} onClick={(event) => event.stopPropagation()}>
-      {appearance.progress === "oscilloscope" ? (
-        <OscilloscopeProgress key={seedKey} progress={value} isPlaying={isPlaying} accent={accentColors[appearance.accent]} />
+    <div className="fn-player-progress" data-style={appearance.progress} onClick={event => event.stopPropagation()}
+      onPointerMove={event => {
+        const { left, width } = event.currentTarget.getBoundingClientRect();
+        setHover(Math.max(0, Math.min(1, (event.clientX - left - 8) / Math.max(1, width - 16))));
+      }}
+      onPointerLeave={() => setHover(null)}>
+      {appearance.progress === "wave" ? (
+        <WaveProgress key={seedKey + ":" + appearance.theme} progress={value} isPlaying={isPlaying} history={history} accent={accent} />
+      ) : appearance.progress === "aurora" ? (
+        <RidgelineProgress seedKey={seedKey} progress={value} isPlaying={isPlaying} accent={accent} />
+      ) : appearance.progress === "oscilloscope" ? (
+        <OscilloscopeProgress key={seedKey} progress={value} isPlaying={isPlaying} accent={accent} />
       ) : (
         <span className="fn-progress-track" aria-hidden="true">
           <ProgressMarks style={appearance.progress} seedKey={seedKey} progress={value} />
@@ -382,8 +395,13 @@ export function PlayerProgress({ appearance, seedKey, progress, isPlaying, onSee
           <span className="fn-progress-pointer" style={{ left: 100 * value + "%" }} />
         </span>
       )}
+      {hover !== null && durationMs > 0 && (
+        <span aria-hidden="true" className="fn-seek-hint" style={{ left: `calc(${hover * 100}% + ${8 - hover * 16}px)` }}>
+          {formatMs(hover * durationMs)}
+        </span>
+      )}
       <input className="fn-progress-input" type="range" min={0} max={1000} value={Math.round(value * 1000)}
-        aria-label="播放进度" aria-valuetext={Math.round(value * 100) + "%"}
+        aria-label="播放进度" aria-valuetext={durationMs ? formatMs(value * durationMs) : Math.round(value * 100) + "%"}
         onChange={(event) => onSeek(Number(event.target.value) / 1000)} />
     </div>
   );

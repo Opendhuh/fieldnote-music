@@ -6,12 +6,14 @@ const RELEASES: &str = "https://api.github.com/repos/Opendhuh/fieldnote-music/re
 const PAGE_SIZE: usize = 100;
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Clone))]
 struct Asset {
     name: String,
     browser_download_url: String,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Clone))]
 struct Release {
     tag_name: String,
     draft: bool,
@@ -96,10 +98,20 @@ pub async fn check_app_update(
         "UPDATE",
         format!("检查桌面版更新 (v{current})"),
     );
+    let info = update_info(installed, fetch_latest(&state.client).await?);
+    state.log(
+        &app,
+        "INFO",
+        "UPDATE",
+        format!("最新桌面正式版 {}", info.latest_version),
+    );
+    Ok(info)
+}
+
+async fn fetch_latest(client: &reqwest::Client) -> Result<(Version, Release), String> {
     let mut best = None;
     for page in 1u32.. {
-        let response = state
-            .client
+        let response = client
             .get(RELEASES)
             .query(&[("per_page", PAGE_SIZE), ("page", page as usize)])
             .header("User-Agent", UA)
@@ -108,6 +120,15 @@ pub async fn check_app_update(
             .await
             .map_err(|_| "网络连接失败，请检查网络后重试")?;
         let status = response.status();
+        if status.as_u16() == 429
+            || (status.as_u16() == 403
+                && response
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .is_some_and(|v| v == "0"))
+        {
+            return Err("GitHub 暂时限制了检查次数，请稍后重试或直接查看发布页".into());
+        }
         if !status.is_success() {
             return Err(format!("GitHub 检查更新失败（HTTP {status}）"));
         }
@@ -131,19 +152,39 @@ pub async fn check_app_update(
             break;
         }
     }
-    let info = update_info(installed, best.ok_or("暂未找到已发布的桌面正式版")?);
-    state.log(
-        &app,
-        "INFO",
-        "UPDATE",
-        format!("最新桌面正式版 {}", info.latest_version),
-    );
-    Ok(info)
+    best.ok_or_else(|| "暂未找到已发布的桌面正式版".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires access to the public GitHub Releases API"]
+    async fn live_desktop_release() {
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(20))
+            .build()
+            .unwrap();
+        let latest = fetch_latest(&client).await.unwrap();
+        let installed = version(env!("CARGO_PKG_VERSION")).unwrap();
+        let older = update_info([0, 4, 5], latest.clone());
+        let expected = latest.0;
+        let info = update_info(installed, latest);
+        println!(
+            "Installed {installed:?}, latest {}, update {}, from 0.4.5 {}, link {}",
+            info.latest_version, info.has_update, older.has_update, info.download_url
+        );
+        assert_eq!(info.has_update, expected > installed);
+        assert!(older.has_update);
+        assert_eq!(older.download_url, info.download_url);
+        assert!(
+            info.direct_download,
+            "No Windows x64 installer for {}",
+            info.latest_version
+        );
+    }
 
     fn release(tag: &str) -> Release {
         Release {

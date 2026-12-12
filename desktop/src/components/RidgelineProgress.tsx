@@ -5,7 +5,6 @@ interface Props {
   seedKey: string;
   progress: number; // 0..1
   isPlaying: boolean;
-  onSeek: (fraction: number) => void;
   accent?: string;
 }
 
@@ -21,7 +20,7 @@ interface Particle {
 
 const AURORA_COLORS = ["#D4F542", "#7FF58A", "#38E8D5", "#9D7BFF"];
 
-export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlaying, onSeek, accent = "#D4F542" }) => {
+export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlaying, accent = "#D4F542" }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
   const phaseRef = useRef(0);
@@ -181,39 +180,17 @@ export const RidgelineProgress: React.FC<Props> = ({ seedKey, progress, isPlayin
       }
     };
 
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(rafId);
+      draw();
+    });
+    observer.observe(canvas);
     draw();
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(rafId);
+    };
   }, [seedKey, isPlaying, progress, accent, reducedMotion]);
 
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const padX = 8;
-    const trackW = Math.max(1, rect.width - padX * 2);
-    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - padX) / trackW));
-    onSeek(frac);
-  };
-
-  return (
-    <canvas
-      ref={canvasRef}
-      onClick={handleClick}
-      role="slider"
-      tabIndex={0}
-      aria-label="播放进度"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(progress * 100)}
-      onKeyDown={(event) => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const next = event.key === "Home" ? 0 : event.key === "End" ? 1
-          : progress + (event.key === "ArrowRight" ? 0.02 : -0.02);
-        onSeek(Math.max(0, Math.min(1, next)));
-      }}
-      className="w-full h-11 cursor-pointer"
-      title="点击液态进度条跳转进度"
-    />
-  );
+  return <canvas ref={canvasRef} className="w-full h-11" aria-hidden="true" />;
 };

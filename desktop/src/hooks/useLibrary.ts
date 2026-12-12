@@ -27,8 +27,12 @@ export function useLibrary(showLibrary: () => void) {
   useEffect(() => { localStorage.setItem(storageKeys.playlists, JSON.stringify(playlists)); }, [playlists]);
 
   const playlist = useMemo(() => playlists.find((item) => item.id === collection), [playlists, collection]);
-  const tracks = collection === "search" ? searchResults : collection === "local" ? localTracks
+  const [listFilter, setListFilter] = useState<SourceFilter>(null);
+  const items = collection === "search" ? searchResults : collection === "local" ? localTracks
     : collection === "favorites" ? favorites : playlist?.tracks ?? [];
+
+  const tracks = useMemo(() => collection !== "search" && listFilter
+    ? items.filter(track => track.source === listFilter) : items, [items, listFilter, collection]);
 
   const handleSearch = useCallback(async (filter = sourceFilter) => {
     const keyword = query.trim();
@@ -59,11 +63,13 @@ export function useLibrary(showLibrary: () => void) {
   }, [query, sourceFilter, localTracks]);
 
   const onFilter = useCallback((filter: SourceFilter) => {
+    if (collection !== "search") return setListFilter(filter);
     setSourceFilter(filter);
     void handleSearch(filter);
-  }, [handleSearch]);
+  }, [handleSearch, collection]);
 
   const openCollection = useCallback((id: string) => {
+    setListFilter(null);
     if (id !== collection) {
       searchRequest.current++;
       setSearching(false);
@@ -79,6 +85,7 @@ export function useLibrary(showLibrary: () => void) {
     setScanning(true);
     searchRequest.current++;
     setSearching(false);
+    setListFilter(null);
     setCollection("local");
     showLibrary();
     setLibraryNotice("正在读取本地音频…");
@@ -175,7 +182,7 @@ export function useLibrary(showLibrary: () => void) {
     tracks, toggleFav, addTrackToPlaylist: playlistActions.onAdd, playlistDialog, setPlaylistDialog,
     savePlaylist, importPlaylist, loadFolders: () => invoke<BiliFolder[]>("bili_favorite_folders"),
     viewProps: {
-      collection, playlist, playlists, tracks, favorites, query, filter: sourceFilter, searching,
+      collection, playlist, playlists, tracks, favorites, query, filter: collection === "search" ? sourceFilter : listFilter, searching,
       scanning, notice: libraryNotice, onQuery: setQuery, onFilter, onSearch: handleSearch,
       onScan: pickLocal, onFavorite: toggleFav, ...playlistActions,
     },

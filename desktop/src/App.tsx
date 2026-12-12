@@ -169,7 +169,7 @@ export default function App() {
           onImmersive={setDeskImmersive}
           onPrevious={playPrev} onToggle={togglePlay} onNext={playNext} onSeek={seekTo} />
       ) : mini ? (
-        <CompactPlayer track={currentTrack} isPlaying={isPlaying} position={positionMs} duration={durationMs}
+        <CompactPlayer history={ridgelineRef} track={currentTrack} isPlaying={isPlaying} position={positionMs} duration={durationMs}
           mode={playMode} appearance={appearance} expanded={panel === "queue"} windowChanging={windowChanging}
           currentLyric={lyrics[activeLyricIdx]?.text} nextLyric={lyrics[activeLyricIdx + 1]?.text}
           error={playbackError} queue={queueView} onExpand={() => setPanel((value) => value === "queue" ? "lyrics" : "queue")}
@@ -202,7 +202,7 @@ export default function App() {
             }}
           />
         ) : (
-          <div className="flex-1 flex gap-4 min-h-0">
+          <div className="fn-console flex-1 flex gap-4 min-h-0">
             <Sidebar tab={tab} setTab={setTab} authMap={accounts.authMap} errorCount={accounts.errorCount}
               collection={collection} playlists={playlists} favoriteCount={favorites.length} localCount={library.localTracks.length}
               openCollection={openCollection} setPlaylistDialog={setPlaylistDialog} />
@@ -214,7 +214,7 @@ export default function App() {
               )}
 
               {tab === "APPEARANCE" && (
-                <AppearanceSettings value={appearance} onChange={setAppearance} wallpaper={wallpaper} asciiImage={asciiImage} track={currentTrack} isPlaying={isPlaying}
+                <AppearanceSettings history={ridgelineRef} value={appearance} onChange={setAppearance} wallpaper={wallpaper} asciiImage={asciiImage} track={currentTrack} isPlaying={isPlaying}
                   playbackProgress={playbackProgress} lyrics={lyrics} activeLyricIndex={activeLyricIdx}
                   onSeek={seekTo} durationMs={durationMs} />
               )}
@@ -271,7 +271,7 @@ export default function App() {
 
             {/* 右侧监听台：仅在曲库页显示 */}
             {tab === "LIBRARY" && (
-              <aside className="w-60 lg:w-64 xl:w-80 neu-raised rounded-3xl p-4 flex flex-col gap-3 shrink-0 min-h-0">
+              <aside className="fn-monitor w-60 lg:w-64 xl:w-80 neu-raised rounded-3xl p-4 flex flex-col gap-3 shrink-0 min-h-0">
                 <button
                   type="button"
                   onClick={() => setMonitorOpen(true)}
@@ -280,6 +280,7 @@ export default function App() {
                   title="点击展开全屏山脊监听台"
                   disabled={!currentTrack}
                 >
+                  <span className="fn-readout"><span><i className="fn-led" />{isPlaying ? "LIVE" : currentTrack ? "PAUSED" : "READY"}</span>5-BAND FFT</span>
                   <SpectralRidgeline trackId={currentTrack?.id} isPlaying={isPlaying} progress={playbackProgress}
                     ridgelineRef={ridgelineRef} compact />
                 </button>
@@ -289,7 +290,7 @@ export default function App() {
                     {currentTrack ? `${currentTrack.artist} · ${currentTrack.quality_tag}` : "FIELDNOTE MONITOR"}
                   </p>
                 </div>
-                <div className="flex gap-2 shrink-0">
+                <div className="fn-panel-tabs flex gap-2 shrink-0">
                   <button className="fn-button flex-1 justify-center" aria-pressed={panel === "lyrics"} onClick={() => setPanel("lyrics")}>歌词</button>
                   <button className="fn-button flex-1 justify-center" aria-pressed={panel === "queue"} onClick={() => setPanel("queue")}>队列 {queue.length}</button>
                 </div>

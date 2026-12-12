@@ -1,8 +1,9 @@
-import { ListMusic, Maximize2, Minimize2, Pause, PictureInPicture2, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2 } from "lucide-react";
-import { PlayerProgress, type Appearance } from "./AppearanceSettings";
-import { formatMs } from "../types";
-import type { Player } from "../hooks/usePlayer";
-import type { OpenTrackMenu } from "../trackActions";
+import { ListMusic, Maximize2, Minimize2, Pause, PictureInPicture2, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2 } from"lucide-react";
+import { PlayerProgress, type Appearance } from"./AppearanceSettings";
+import { TrackCover } from"./TrackCover";
+import { formatMs } from"../types";
+import type { Player } from"../hooks/usePlayer";
+import type { OpenTrackMenu } from"../trackActions";
 
 interface Props {
   player: Player;
@@ -24,43 +25,34 @@ export function PlayerBar({ player, appearance, monitorOpen, windowChanging, onT
   return (
     <footer
       onClick={onToggleMonitor}
-      className={`aurora-bar ${isPlaying ? "playing" : ""} h-[74px] rounded-2xl px-5 flex items-center gap-5 text-white shrink-0 cursor-pointer`}
+      className="fn-deck neu-raised flex items-center shrink-0 cursor-pointer"
     >
-      <div className="w-40 xl:w-56 flex items-center gap-3 min-w-0 relative z-10"
+      <div className="fn-deck-track flex items-center gap-3 min-w-0 relative z-10"
         onContextMenu={(event) => { if (currentTrack) openTrackMenu(event, currentTrack, currentIndex); }}>
-        <div className="w-11 h-11 rounded-xl bg-neutral-800 overflow-hidden shrink-0">
-          {currentTrack?.cover_url && (
-            <img
-              src={currentTrack.cover_url}
-              referrerPolicy="no-referrer"
-              alt=""
-              className="w-full h-full object-cover"
-            />
-          )}
-        </div>
+        <TrackCover track={currentTrack} />
         <div className="min-w-0">
           <p className="text-sm font-semibold truncate">{currentTrack?.title ?? "Fieldnote Music"}</p>
-          <p className="font-mono text-[10px] text-neutral-400 truncate">
-            {currentTrack?.quality_tag ?? "READY"}
+          <p className="truncate">
+            {currentTrack ? [currentTrack.artist, currentTrack.quality_tag].filter(Boolean).join(" · ") : "READY"}
           </p>
         </div>
       </div>
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex items-center gap-2.5 relative z-10"
+        className="fn-transport flex items-center gap-2.5 relative z-10"
       >
-        <button onClick={playPrev} className="p-2 rounded-full hover:bg-white/10">
+        <button aria-label="上一首" onClick={playPrev} className="p-2 rounded-full hover:bg-white/10">
           <SkipBack className="w-4 h-4" />
         </button>
         <button
           onClick={togglePlay}
           aria-label={isPlaying ? "暂停" : "播放"}
-          className="fn-play-control w-10 h-10 rounded-full bg-limeSignal text-charcoal flex items-center justify-center"
+          className="fn-play-control rounded-full flex items-center justify-center"
         >
           {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
         </button>
-        <button onClick={playNext} className="p-2 rounded-full hover:bg-white/10">
+        <button aria-label="下一首" onClick={playNext} className="p-2 rounded-full hover:bg-white/10">
           <SkipForward className="w-4 h-4" />
         </button>
         <button
@@ -71,29 +63,31 @@ export function PlayerBar({ player, appearance, monitorOpen, windowChanging, onT
         </button>
       </div>
 
-      <div className="flex-1 flex items-center gap-3 relative z-10">
-        <span className="font-mono text-[11px] text-neutral-300 tabular-nums w-11 text-right">
+      <div className="fn-timeline min-w-0 flex-1 flex items-center gap-2 relative z-10" onClick={event => event.stopPropagation()}>
+        <span className="font-mono text-[11px] tabular-nums w-11 text-right">
           {formatMs(positionMs)}
         </span>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <PlayerProgress
             appearance={appearance}
             seedKey={currentTrack?.id ?? "idle"}
             progress={playbackProgress}
+            durationMs={durationMs}
+            history={player.ridgelineRef}
             isPlaying={isPlaying}
             onSeek={(frac) => seekTo(frac * durationMs)}
           />
         </div>
-        <span className="font-mono text-[11px] text-neutral-400 tabular-nums w-11">
+        <span className="font-mono text-[11px] tabular-nums w-11">
           {formatMs(durationMs)}
         </span>
       </div>
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex items-center gap-2 relative z-10"
+        className="fn-deck-tools flex items-center gap-2 relative z-10"
       >
-        <Volume2 className="w-4 h-4 text-neutral-400 shrink-0" />
+        <Volume2 className="w-4 h-4  shrink-0" />
         <input
           type="range"
           min={0}
@@ -125,7 +119,7 @@ export function PlayerBar({ player, appearance, monitorOpen, windowChanging, onT
           ) : playMode === "SHUFFLE" ? (
             <Shuffle className="w-4 h-4 text-limeSignal" />
           ) : (
-            <Repeat className="w-4 h-4 text-neutral-300" />
+            <Repeat className="w-4 h-4" />
           )}
         </button>
         <button
@@ -133,7 +127,7 @@ export function PlayerBar({ player, appearance, monitorOpen, windowChanging, onT
           title={monitorOpen ? "折叠监听台" : "展开全屏监听台"}
           className="p-1.5 rounded-lg hover:bg-white/10"
         >
-          {monitorOpen ? <Minimize2 className="w-4 h-4 text-limeSignal" /> : <Maximize2 className="w-4 h-4 text-neutral-300" />}
+          {monitorOpen ? <Minimize2 className="w-4 h-4 text-limeSignal" /> : <Maximize2 className="w-4 h-4" />}
         </button>
       </div>
     </footer>

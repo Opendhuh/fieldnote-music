@@ -111,7 +111,14 @@ export function AccountsView({ accounts, updater, children }: Props) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {updateInfo?.has_update && (
+            {updateError && (
+              <button type="button" className="fn-button shrink-0"
+                onClick={() => handleOpenUpdateUrl("https://github.com/Opendhuh/fieldnote-music/releases")}
+                title="请选择以 D 结尾的桌面正式版">
+                查看发布页
+              </button>
+            )}
+            {!updateError && updateInfo?.has_update && (
               <button
                 onClick={() => handleOpenUpdateUrl(updateInfo.download_url)}
                 className="bg-limeSignal text-charcoal text-xs font-bold px-3.5 py-1.5 rounded-xl flex items-center gap-1.5 hover:opacity-90"
@@ -130,7 +137,7 @@ export function AccountsView({ accounts, updater, children }: Props) {
             </button>
           </div>
         </div>
-        {updateInfo?.has_update && updateInfo.release_notes && (
+        {!updateError && updateInfo?.has_update && updateInfo.release_notes && (
           <div className="neu-pressed rounded-xl p-3 font-mono text-[11px] text-neutral-600 max-h-24 overflow-y-auto whitespace-pre-wrap">
             {updateInfo.release_notes}
           </div>
