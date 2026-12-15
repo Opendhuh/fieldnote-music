@@ -1,4 +1,5 @@
 package com.fieldnote.music.data.source
+import okhttp3.FormBody
 
 import com.fieldnote.music.core.crypto.CookieVault
 import com.fieldnote.music.core.log.FieldnoteLogger
@@ -130,46 +131,87 @@ class PlaylistImporter(
         ImportedPlaylist(name = title, subtitle = "BILI FAV · $fid", tracks = allTracks)
     }.onFailure { FieldnoteLogger.e("IMPORT", "B 站收藏夹导入失败", it) }
 
-    suspend fun importNcmPlaylist(rawInput: String): Result<ImportedPlaylist> = runCatching {
+        suspend fun importNcmPlaylist(rawInput: String): Result<ImportedPlaylist> = runCatching {
         val pid = Regex("""(?:id=|playlist/)(\d+)""").find(rawInput)?.groupValues?.getOrNull(1)
             ?: Regex("""\d{5,}""").find(rawInput)?.value
             ?: error("未能识别网易云歌单 ID，请粘贴歌单分享链接或纯数字 ID")
 
         FieldnoteLogger.i("IMPORT", "开始导入网易云歌单: $pid")
-        val url = "https://music.163.com/api/v6/playlist/detail?id=$pid&n=50"
+        val cookie = vault.getCookie(SourceType.NCM)
+        val url = "https://music.163.com/api/v6/playlist/detail?id=$pid&n=1000"
         val req = Request.Builder().url(url).apply {
             header("User-Agent", ua)
             header("Referer", "https://music.163.com/")
-            vault.getCookie(SourceType.NCM)?.let { header("Cookie", it) }
+            cookie?.let { header("Cookie", it) }
         }.build()
 
         val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
-        val playlist = json.parseToJsonElement(body).jsonObject["playlist"]?.jsonObject
-            ?: error("网易云歌单解析失败（请确认歌单公开或已登录网易云）")
+        val root = json.parseToJsonElement(body).jsonObject
+        val playlist = root["playlist"]?.jsonObject ?: run {
+            val code = root["code"]?.jsonPrimitive?.contentOrNull ?: "unknown"
+            val msg = root["message"]?.jsonPrimitive?.contentOrNull
+                ?: root["msg"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            FieldnoteLogger.e("IMPORT", "网易云歌单返回异常: code=$code, msg=$msg")
+            error("网易云歌单解析失败（code=$code，请确认歌单公开或已登录网易云）")
+        }
 
         val title = playlist["name"]?.jsonPrimitive?.contentOrNull
             ?.takeIf { it.isNotBlank() } ?: "网易云歌单 $pid"
         val rawTracks = playlist["tracks"]?.jsonArray ?: emptyList()
+        val trackIds = playlist["trackIds"]?.jsonArray
+            ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+            .orEmpty()
 
-        val tracks = rawTracks.mapNotNull { el ->
-            val obj = el.jsonObject
-            val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "未知歌曲"
-            val artists = obj["ar"]?.jsonArray?.mapNotNull {
-                it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-            }?.joinToString(" / ").orEmpty().ifBlank { "未知歌手" }
-            val cover = obj["al"]?.jsonObject?.get("picUrl")?.jsonPrimitive?.contentOrNull.orEmpty()
-                .replace("http://", "https://")
-            val durationMs = obj["dt"]?.jsonPrimitive?.longOrNull ?: 0L
-            Track(
-                id = "NCM:$id",
-                source = SourceType.NCM,
-                sourceId = id,
-                title = name,
-                artist = artists,
-                coverUrl = cover,
-                durationMs = durationMs,
-                qualityTag = "NCM 320K"
+        val tracks = if (trackIds.size > rawTracks.size) {
+            FieldnoteLogger.i("IMPORT", "检测到 tracks 被截断 (${rawTracks.size}/${trackIds.size})，按 trackIds 分批拉取完整曲目")
+            val fullList = mutableListOf<Track>()
+            // 网易云 v3/song/detail 单次建议不超过 200~500 首，按 200 分批最稳
+            trackIds.chunked(200).forEach { batch ->
+                val cParam = batch.joinToString(prefix = "[", postfix = "]") { """{"id":$it}""" }
+                val form = FormBody.Builder().add("c", cParam).build()
+                val detailReq = Request.Builder()
+                    .url("https://music.163.com/api/v3/song/detail")
+                    .post(form)
+                    .apply {
+                        header("User-Agent", ua)
+                        header("Referer", "https://music.163.com/")
+                        cookie?.let { header("Cookie", it) }
+                    }.build()
+                val detailBody = client.newCall(detailReq).execute().use { it.body?.string().orEmpty() }
+                val songs = json.parseToJsonElement(detailBody).jsonObject["songs"]?.jsonArray
+                    ?: emptyList()
+                songs.mapNotNullTo(fullList) { parseNcmTrack(it.jsonObject) }
+            }
+            fullList
+        } else {
+            rawTracks.mapNotNull { parseNcmTrack(it.jsonObject) }
+        }
+
+        FieldnoteLogger.i("IMPORT", "网易云歌单导入成功: $title (${tracks.size} 首)")
+        ImportedPlaylist(name = title, subtitle = "NCM LIST · $pid", tracks = tracks)
+    }.onFailure { FieldnoteLogger.e("IMPORT", "网易云歌单导入失败", it) }
+
+    private fun parseNcmTrack(obj: JsonObject): Track? {
+        val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return null
+        val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "未知歌曲"
+        val artists = obj["ar"]?.jsonArray?.mapNotNull {
+            it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
+        }?.joinToString(" / ").orEmpty().ifBlank { "未知歌手" }
+        val cover = obj["al"]?.jsonObject?.get("picUrl")?.jsonPrimitive?.contentOrNull.orEmpty()
+            .replace("http://", "https://")
+        val durationMs = obj["dt"]?.jsonPrimitive?.longOrNull ?: 0L
+        return Track(
+            id = "NCM:$id",
+            source = SourceType.NCM,
+            sourceId = id,
+            title = name,
+            artist = artists,
+            coverUrl = cover,
+            durationMs = durationMs,
+            qualityTag = "NCM 320K"
+        )
+    }
+
             )
         }
         FieldnoteLogger.i("IMPORT", "网易云歌单导入成功: $title (${tracks.size} 首)")
