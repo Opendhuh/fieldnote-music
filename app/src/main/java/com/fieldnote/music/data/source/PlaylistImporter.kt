@@ -1,11 +1,11 @@
 package com.fieldnote.music.data.source
-import okhttp3.FormBody
 
 import com.fieldnote.music.core.crypto.CookieVault
 import com.fieldnote.music.core.log.FieldnoteLogger
 import com.fieldnote.music.domain.model.SourceType
 import com.fieldnote.music.domain.model.Track
 import kotlinx.serialization.json.*
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -131,7 +131,7 @@ class PlaylistImporter(
         ImportedPlaylist(name = title, subtitle = "BILI FAV · $fid", tracks = allTracks)
     }.onFailure { FieldnoteLogger.e("IMPORT", "B 站收藏夹导入失败", it) }
 
-        suspend fun importNcmPlaylist(rawInput: String): Result<ImportedPlaylist> = runCatching {
+    suspend fun importNcmPlaylist(rawInput: String): Result<ImportedPlaylist> = runCatching {
         val pid = Regex("""(?:id=|playlist/)(\d+)""").find(rawInput)?.groupValues?.getOrNull(1)
             ?: Regex("""\d{5,}""").find(rawInput)?.value
             ?: error("未能识别网易云歌单 ID，请粘贴歌单分享链接或纯数字 ID")
@@ -187,7 +187,9 @@ class PlaylistImporter(
             rawTracks.mapNotNull { parseNcmTrack(it.jsonObject) }
         }
 
-        
+        FieldnoteLogger.i("IMPORT", "网易云歌单导入成功: $title (${tracks.size} 首)")
+        ImportedPlaylist(name = title, subtitle = "NCM LIST · $pid", tracks = tracks)
+    }.onFailure { FieldnoteLogger.e("IMPORT", "网易云歌单导入失败", it) }
 
     private fun parseNcmTrack(obj: JsonObject): Track? {
         val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return null
@@ -209,12 +211,6 @@ class PlaylistImporter(
             qualityTag = "NCM 320K"
         )
     }
-
-            )
-        }
-        FieldnoteLogger.i("IMPORT", "网易云歌单导入成功: $title (${tracks.size} 首)")
-        ImportedPlaylist(name = title, subtitle = "NCM LIST · $pid", tracks = tracks)
-    }.onFailure { FieldnoteLogger.e("IMPORT", "网易云歌单导入失败", it) }
 
     suspend fun importQqPlaylist(rawInput: String): Result<ImportedPlaylist> = runCatching {
         var resolved = rawInput
