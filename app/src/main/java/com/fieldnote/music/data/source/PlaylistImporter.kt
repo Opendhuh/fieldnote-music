@@ -187,9 +187,7 @@ class PlaylistImporter(
             rawTracks.mapNotNull { parseNcmTrack(it.jsonObject) }
         }
 
-        FieldnoteLogger.i("IMPORT", "网易云歌单导入成功: $title (${tracks.size} 首)")
-        ImportedPlaylist(name = title, subtitle = "NCM LIST · $pid", tracks = tracks)
-    }.onFailure { FieldnoteLogger.e("IMPORT", "网易云歌单导入失败", it) }
+        
 
     private fun parseNcmTrack(obj: JsonObject): Track? {
         val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return null
