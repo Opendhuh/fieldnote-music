@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import com.fieldnote.music.FieldnoteApp
 import com.fieldnote.music.core.log.FieldnoteLogger
 import com.fieldnote.music.data.source.NcmDailyCache
-import com.fieldnote.music.data.source.NcmLoginRequiredException
 import com.fieldnote.music.data.source.ncmSessionKey
 import com.fieldnote.music.domain.model.SourceType
 import com.fieldnote.music.domain.model.Track
@@ -105,7 +104,7 @@ internal class RecommendationState(
                     toast("日期已切换，请重新获取日推")
                     return@launch
                 }
-                val result = response.getOrElse { return@launch reportFailure(it) }
+                val result = response.getOrElse { return@launch reportFailure("日推", it) }
                 try {
                     withContext(Dispatchers.IO) { cache.write(key, today, result.tracks) }
                 } catch (_: IOException) {
@@ -134,7 +133,7 @@ internal class RecommendationState(
                 ensureActive()
                 // A newer explicit song/queue selection wins over a slow recommendation.
                 if (revision != player.selectionRevision) return@launch
-                val result = response.getOrElse { return@launch reportFailure(it) }
+                val result = response.getOrElse { return@launch reportFailure("心动", it) }
                 pulseQueue = result.tracks
                 player.playFromQueue(result.tracks, 0)
                 onOpenQueue()
@@ -157,13 +156,15 @@ internal class RecommendationState(
         }
     }
 
-    private fun reportFailure(error: Throwable) {
-        if (error is NcmLoginRequiredException) return requireLogin()
-        FieldnoteLogger.w("NCM", "获取推荐失败：${error.javaClass.simpleName}")
+    private fun reportFailure(feature: String, error: Throwable) {
+        // Only a missing local session at the time of a tap may navigate to Accounts.
+        // An individual endpoint can reject a session that still works for daily songs.
+        FieldnoteLogger.w("NCM", "$feature 获取失败 ${error.javaClass.simpleName}，保留当前页面和播放队列")
         toast(error.message ?: "网易云暂时不可用，请稍后重试")
     }
 
     private fun requireLogin() {
+        FieldnoteLogger.w("NCM", "本机未保存可用的网易云登录凭证，打开账号页")
         closeDaily()
         toast("请先在「账号」页登录网易云音乐")
         onLoginRequired()

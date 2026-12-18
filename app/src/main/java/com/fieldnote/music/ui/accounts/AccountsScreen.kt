@@ -97,7 +97,11 @@ fun AccountsScreen(
                             ) {
                                 StatusLed(isOnline = acc.isLoggedIn, size = 7.dp)
                                 Text(
-                                    text = if (acc.isLoggedIn) "已连接" else "未授权 / 需登录",
+                                    text = when {
+                                        !acc.isLoggedIn -> "未授权 / 需登录"
+                                        acc.source == SourceType.NCM -> "已保存登录凭证"
+                                        else -> "已连接"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = FieldnoteColors.TextPrimary
                                 )

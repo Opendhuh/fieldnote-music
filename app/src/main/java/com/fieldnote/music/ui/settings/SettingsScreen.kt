@@ -1357,7 +1357,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    "当前版本 v$currentVersion · 检测 GitHub 最新发行版",
+                                    "当前版本 v$currentVersion · 检测 Android 正式版",
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }

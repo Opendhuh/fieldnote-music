@@ -8,7 +8,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import okhttp3.OkHttpClient
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -29,8 +29,7 @@ sealed class UpdateCheckResult {
 }
 
 object UpdateManager {
-    private const val REPO_LATEST_API =
-        "https://api.github.com/repos/Opendhuh/fieldnote-music/releases/latest"
+    private val releases = AndroidReleaseChecker(OkHttpClient())
 
     // 国内下载加速代理前缀（开启加速开关时自动拼接在 GitHub 下载链接前）
     private const val MIRROR_PREFIX = "https://gh-proxy.com/"
@@ -46,61 +45,7 @@ object UpdateManager {
     }
 
     suspend fun checkForUpdate(context: Context): UpdateCheckResult = withContext(Dispatchers.IO) {
-        try {
-            val conn = (URL(REPO_LATEST_API).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "Fieldnote-Music-Android")
-            }
-
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-                return@withContext UpdateCheckResult.Error("检查更新失败 (HTTP ${conn.responseCode})")
-            }
-
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            val tagName = json.optString("tag_name", "").trim()
-            val remoteVersion = tagName.removePrefix("v")
-            val notes = json.optString("body", "暂无更新说明").ifBlank { "暂无更新说明" }
-
-            val assets = json.optJSONArray("assets")
-            var apkUrl = ""
-            var apkSize = 0L
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(i)
-                    val name = asset.optString("name", "")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url", "")
-                        apkSize = asset.optLong("size", 0L)
-                        break
-                    }
-                }
-            }
-
-            if (remoteVersion.isBlank() || apkUrl.isBlank()) {
-                return@withContext UpdateCheckResult.Error("未找到可用的 APK 安装包")
-            }
-
-            val currentVersion = getCurrentVersionName(context)
-            if (isNewerVersion(remoteVersion, currentVersion)) {
-                UpdateCheckResult.HasUpdate(
-                    ReleaseInfo(
-                        tagName = tagName,
-                        versionName = remoteVersion,
-                        releaseNotes = notes,
-                        apkDownloadUrl = apkUrl,
-                        apkSizeBytes = apkSize
-                    )
-                )
-            } else {
-                UpdateCheckResult.UpToDate(currentVersion)
-            }
-        } catch (e: Exception) {
-            UpdateCheckResult.Error("网络请求异常：${e.localizedMessage ?: "未知错误"}")
-        }
+        releases.check(getCurrentVersionName(context))
     }
 
     suspend fun downloadApk(
@@ -174,17 +119,5 @@ object UpdateManager {
         }
         context.startActivity(intent)
         return true
-    }
-
-    private fun isNewerVersion(remote: String, local: String): Boolean {
-        val rParts = remote.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
-        val lParts = local.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
-        val maxLen = maxOf(rParts.size, lParts.size)
-        for (i in 0 until maxLen) {
-            val r = rParts.getOrElse(i) { 0 }
-            val l = lParts.getOrElse(i) { 0 }
-            if (r != l) return r > l
-        }
-        return false
     }
 }

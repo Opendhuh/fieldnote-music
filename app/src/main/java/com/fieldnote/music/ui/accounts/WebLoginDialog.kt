@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,21 +32,30 @@ fun WebLoginDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val session = remember(targetDomain, requiredCookieKey) {
+        WebLoginSession(targetDomain, requiredCookieKey)
+    }
+
+    fun dismiss() {
+        session.close()
+        onDismiss()
+    }
 
     fun checkCookieNow(showToastIfMissing: Boolean) {
         val cm = CookieManager.getInstance()
         val c1 = cm.getCookie(targetDomain).orEmpty()
         val c2 = if (targetDomain.contains("y.qq.com")) cm.getCookie("https://qq.com").orEmpty() else ""
         val merged = listOf(c1, c2).filter { it.isNotBlank() }.joinToString("; ")
-        if (merged.contains("$requiredCookieKey=")) {
-            onCookieCaptured(merged)
+        val captured = session.capture(merged)
+        if (captured != null) {
+            onCookieCaptured(captured)
         } else if (showToastIfMissing) {
             Toast.makeText(context, "尚未检测到 $requiredCookieKey，请在网页内完成登录", Toast.LENGTH_SHORT).show()
         }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Column(
@@ -61,7 +71,7 @@ fun WebLoginDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                NeuButton(onClick = onDismiss, cornerRadius = 10.dp, modifier = Modifier.height(34.dp)) {
+                NeuButton(onClick = ::dismiss, cornerRadius = 10.dp, modifier = Modifier.height(34.dp)) {
                     Text("关闭", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp))
                 }
                 Text("网页登录授权", style = MaterialTheme.typography.titleMedium)
@@ -95,15 +105,28 @@ fun WebLoginDialog(
                             settings.builtInZoomControls = true
                             settings.displayZoomControls = false
                         }
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        val cookies = CookieManager.getInstance()
+                        cookies.setAcceptCookie(true)
+                        cookies.setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 checkCookieNow(showToastIfMissing = false)
                             }
                         }
-                        loadUrl(loginUrl)
+                        session.prepare(
+                            readCookies = { cookies.getCookie(targetDomain) },
+                            expire = { deletion, done ->
+                                cookies.setCookie(targetDomain, deletion) { done() }
+                            },
+                            load = { loadUrl(loginUrl) }
+                        )
                     }
+                },
+                onReset = null,
+                onRelease = { view ->
+                    session.close()
+                    view.stopLoading()
+                    view.destroy()
                 }
             )
         }

@@ -10,6 +10,7 @@ import com.fieldnote.music.data.local.entity.DiaryEntryEntity
 import com.fieldnote.music.data.local.entity.PlayHistoryEntity
 import com.fieldnote.music.data.local.entity.PlaylistEntity
 import com.fieldnote.music.data.local.entity.PlaylistTrackEntity
+import com.fieldnote.music.data.source.ncmSessionToken
 import com.fieldnote.music.domain.model.SourceType
 import kotlinx.serialization.json.*
 import java.io.File
@@ -25,8 +26,13 @@ class BackupManager(
 
     fun buildSourceStatusSummary(): String {
         return SourceType.entries.filter { it != SourceType.LOCAL }.joinToString(" | ") { src ->
-            val ok = !cookieVault.getCookie(src).isNullOrBlank()
-            "${src.tag}:${if (ok) "ONLINE" else "GUEST"}"
+            val cookie = cookieVault.getCookie(src)
+            val status = when {
+                src == SourceType.NCM -> if (ncmSessionToken(cookie) != null) "SAVED" else "GUEST"
+                cookie.isNullOrBlank() -> "GUEST"
+                else -> "ONLINE"
+            }
+            "${src.tag}:$status"
         }
     }
 

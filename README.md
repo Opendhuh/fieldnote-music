@@ -8,14 +8,22 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.7.0 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.7.0/Fieldnote-Music-0.7.0-dev-110.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.7.0) · [上一版 v0.6.9](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.6.9)
+- **Android 10 及以上** · [下载 v0.7.1 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.7.1/fieldnote-music-v0.7.1.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.7.1) · [上一版 v0.7.0](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.7.0)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
 
-### v0.7.0 · MK-I 曲库与双 UR 卡片
+### v0.7.1 · 心动模式与在线更新
+
+- **网易云心动模式** · 获取账号或「我喜欢的音乐」失败时，会尝试备用查询。已保存凭证时，单个接口拒绝请求不会把你送回账号页。需要更换账号时，可先「退出授权」再登录，避免自动复用旧凭证。
+- **诊断日志** · 如日推正常但心动模式仍然失败，复现后打开「账号 → 打开日志 → 全部」，查看最近的 `NCM` 记录。新增的请求记录只显示步骤和状态，不写入登录凭证、用户 ID 或响应正文。分享日志前请遮盖个人信息。
+- **Android 在线更新** · 在「设置 → 应用版本与在线更新 → 检查更新」检查新版本。自 v0.7.1 起，应用会从带有可用 APK 的 `vX.Y.Z` 正式版中选择最高版本，跳过桌面版、草稿和预发行版。
+
+上一版安装后显示 `0.7.0-dev`，可直接覆盖升级。如果旧版未检测到新版本，请用上方 APK 链接下载。[本次更新说明](docs/releases/v0.7.1.md) · [v0.7.0 更新记录](docs/releases/v0.7.0.md)
+
+### MK-I 曲库与双 UR 卡片
 
 打开「曲库总览」，点右上角 `SRC` 左侧的放大镜，输入歌名或歌手。可选「全部」「B站」「网易云」「QQ」「本地」五种筛选。想导入手机里的歌，选「本地 → 扫描」，再选择扫描曲库或手动挑选文件。
 
@@ -27,8 +35,6 @@
 | **心动模式** · `UR // PULSE` | 每次点击都重新推荐。成功后替换队列、开始播放并展开「播放目录」。请求失败或没有可用曲目时保留原队列。 |
 
 轻轻倾斜手机，卡面高光会跟随移动。省电模式下或传感器不可用时，高光每 4.5 秒自动扫过一次。
-
-[完整更新说明与安装包校验值](docs/releases/v0.7.0.md)。从安卓旧版升级，可在「设置 → 应用版本与在线更新 → 检查更新」获取安装包。安装后显示的 `0.7.0-dev`（构建 110）即本次发布版本。
 
 ### 播放与曲库管理
 
@@ -81,6 +87,10 @@ npm run tauri dev
 ### Android · Kotlin、Jetpack Compose、Media3
 
 用 Android Studio 打开仓库根目录，配置 JDK 17 和 Android SDK 35。当前 Debug 构建需要 `app/fieldnote-debug.keystore`。配置好签名后，可运行 `app` 模块，或在仓库根目录执行 `gradle assembleDebug`。
+
+### Android 发布
+
+普通推送会测试和构建 APK。正式发版时，在 `docs/releases/` 下准备与标签同名的 Markdown 说明，并将推送到 `main` 的最后一条提交标题写为 `release(android): vX.Y.Z`，其中 X、Y、Z 为数字。工作流会测试、打包并核对版本，再用同一次运行创建标签和正式 Release。使用此方式时无需另推标签。
 
 ## Contributors
 

@@ -191,7 +191,11 @@ class PlaylistImporter(
         ImportedPlaylist(name = title, subtitle = "NCM LIST · $pid", tracks = tracks)
     }.onFailure { FieldnoteLogger.e("IMPORT", "网易云歌单导入失败", it) }
 
-    private val recommendations = NcmRecommendations(client, ua) { vault.getCookie(SourceType.NCM) }
+    private val recommendations = NcmRecommendations(
+        client, ua,
+        trace = { FieldnoteLogger.i("NCM", it) },
+        readCookie = { vault.getCookie(SourceType.NCM) }
+    )
 
     suspend fun fetchNcmDailyRecommend(): Result<ImportedPlaylist> = recommendations.daily()
 
