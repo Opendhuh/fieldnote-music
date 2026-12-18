@@ -1,11 +1,11 @@
 package com.fieldnote.music.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,17 +15,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.HorizontalDivider
@@ -38,15 +36,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fieldnote.music.core.theme.FieldnoteColors
@@ -68,7 +66,8 @@ fun HomeScreen(
     selectedFilter: SourceType?,
     playbackState: PlaybackUiState,
     onFilterChange: (SourceType?) -> Unit,
-    onSearchSubmit: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onSearchSubmit: (String, SourceType?) -> Unit,
     onTrackClick: (List<Track>, Int) -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylistClick: (Track) -> Unit,
@@ -81,547 +80,460 @@ fun HomeScreen(
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    recommendationCards: @Composable () -> Unit,
     asciiImagePath: String? = null
 ) {
-    var query by remember { mutableStateOf("迷星叫") }
-    val isDark = FieldnoteColors.IsDark
-    val recessedBg = if (isDark) Color(0xFF101215) else Color(0xFFDCE1E8)
-    val recessedBorder = if (isDark) Color(0xFF282C34) else Color(0xFFC4CCD6)
-    val asciiBitmap = rememberAsciiBitmap(asciiImagePath)
+    var searchExpanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var showingResults by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val libraryScroll = rememberLazyListState()
 
-    LazyColumn(
+    fun closeSearch() {
+        focusManager.clearFocus()
+        searchExpanded = false
+        query = ""
+        showingResults = false
+        onFilterChange(null)
+        onSearchSubmit("", null)
+    }
+
+    fun submitSearch(source: SourceType?) {
+        if (query.isBlank()) return
+        focusManager.clearFocus()
+        showingResults = true
+        onSearchSubmit(query.trim(), source)
+    }
+
+    BackHandler(enabled = searchExpanded) { closeSearch() }
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(FieldnoteColors.CanvasBase)
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .systemBarsPadding()
     ) {
-        // 1. 顶部 MK-I 机身铭牌 + 三端状态灯
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        SearchHeader(
+            authMap = authMap,
+            expanded = searchExpanded,
+            query = query,
+            selectedFilter = selectedFilter,
+            onToggle = {
+                if (searchExpanded) {
+                    closeSearch()
+                } else {
+                    onOpenSearch()
+                    searchExpanded = true
+                }
+            },
+            onOpenAccounts = {
+                if (searchExpanded) closeSearch()
+                onOpenAccounts()
+            },
+            onQueryChange = { value ->
+                query = value
+                if (showingResults) {
+                    showingResults = false
+                    onSearchSubmit("", selectedFilter)
+                }
+            },
+            onSelectFilter = { source ->
+                if (source != selectedFilter) {
+                    onFilterChange(source)
+                    submitSearch(source)
+                }
+            },
+            onSubmit = { submitSearch(selectedFilter) },
+            onImportLocal = onImportLocalClick
+        )
+
+        if (showingResults) {
+            key(query, selectedFilter) {
+                SearchResults(
+                    tracks = tracks,
+                    isSearching = isSearching,
+                    currentTrackId = playbackState.currentTrack?.id,
+                    favoriteTrackIds = favoriteTrackIds,
+                    onTrackClick = onTrackClick,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddToPlaylistClick = onAddToPlaylistClick
+                )
+            }
+            return@Column
+        }
+
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            // 估计双卡的自然高度，给控制键、间距、半张合集和底栏留出空间。
+            val cardHeight = (maxWidth - 18.dp * 2 - 12.dp) / 2f / 0.91f
+            val reservedHeight = 50.dp + 14.dp * 3 + 72.dp + 84.dp
+            val coverHeight = (maxHeight - cardHeight - reservedHeight).coerceIn(160.dp, 228.dp)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = libraryScroll,
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column {
-                    Text(
-                        text = "FIELDNOTE // MK-I",
-                        fontFamily = MonoFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.4.sp,
-                        color = FieldnoteColors.TextTertiary
-                    )
-                    Text(
-                        text = "曲库总览",
-                        fontFamily = SansFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                        color = FieldnoteColors.TextPrimary
+                item {
+                    PlayerDeck(
+                        playbackState = playbackState,
+                        asciiImagePath = asciiImagePath,
+                        coverHeight = coverHeight,
+                        onOpenPlayer = onOpenPlayer,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onPrevious = onPrevious,
+                        onNext = onNext
                     )
                 }
-                HardwarePanel(
-                    cornerRadius = 8.dp,
-                    modifier = Modifier.clickable { onOpenAccounts() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "SRC",
-                            fontFamily = MonoFont,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FieldnoteColors.TextTertiary
+                item { recommendationCards() }
+                item {
+                    PlaylistGallery(
+                        playlists = playlists,
+                        onOpenPlaylist = onOpenPlaylist,
+                        onCreatePlaylistClick = onCreatePlaylistClick,
+                        onImportPlaylistClick = onImportPlaylistClick
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerDeck(
+    playbackState: PlaybackUiState,
+    asciiImagePath: String?,
+    coverHeight: Dp,
+    onOpenPlayer: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
+    val asciiBitmap = rememberAsciiBitmap(asciiImagePath)
+    val current = playbackState.currentTrack
+    val progress = if (playbackState.durationMs > 0L) {
+        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EmbeddedScreen(
+            cornerRadius = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(coverHeight)
+                .clickable { onOpenPlayer() }
+        ) {
+            // 底层：流动的彩色 ASCII 画布（直接同步设置里选的图片）
+            AsciiFlowCanvas(
+                isPlaying = playbackState.isPlaying,
+                sourceBitmap = asciiBitmap,
+                cellSize = 10.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // 中层：上下边缘暗渐变，保证歌名和进度条清晰
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Mk1ScreenBlack.copy(alpha = 0.72f),
+                            0.25f to Color.Transparent,
+                            0.65f to Color.Transparent,
+                            1.0f to Mk1ScreenBlack.copy(alpha = 0.88f)
                         )
-                        LedIndicator(isActive = authMap[SourceType.BILI] == true, size = 6.dp)
-                        LedIndicator(isActive = authMap[SourceType.NCM] == true, size = 6.dp)
-                        LedIndicator(isActive = authMap[SourceType.QQ] == true, size = 6.dp)
-                    }
-                }
-            }
-        }
-
-        // 2. 加高版嵌入式黑屏主控台（ASCII 艺术画布） + 紧贴底部的 3 颗机械控制键
-        item {
-            val current = playbackState.currentTrack
-            val progress = if (playbackState.durationMs > 0L) {
-                (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-            } else 0f
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                EmbeddedScreen(
-                    cornerRadius = 12.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(228.dp)
-                        .clickable { onOpenPlayer() }
-                ) {
-                    // 底层：流动的彩色 ASCII 画布（直接同步设置里选的图片）
-                    AsciiFlowCanvas(
-                        isPlaying = playbackState.isPlaying,
-                        sourceBitmap = asciiBitmap,
-                        cellSize = 10.dp,
-                        modifier = Modifier.fillMaxSize()
                     )
+            )
 
-                    // 中层：上下边缘暗渐变，保证歌名和进度条清晰
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Mk1ScreenBlack.copy(alpha = 0.72f),
-                                    0.25f to Color.Transparent,
-                                    0.65f to Color.Transparent,
-                                    1.0f to Mk1ScreenBlack.copy(alpha = 0.88f)
-                                )
-                            )
-                    )
-
-                    // 顶层：状态灯 + 曲名进度信息
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                LedIndicator(
-                                    color = if (playbackState.isPlaying) FieldnoteColors.AccentLime else Mk1LedOrange,
-                                    isActive = current != null,
-                                    size = 6.dp
-                                )
-                                Text(
-                                    text = when {
-                                        current == null -> "STANDBY"
-                                        playbackState.isPlaying -> "PLAYING"
-                                        else -> "PAUSED"
-                                    },
-                                    fontFamily = MonoFont,
-                                    fontSize = 10.sp,
-                                    letterSpacing = 1.sp,
-                                    color = if (playbackState.isPlaying) FieldnoteColors.AccentLime else Color(0xFFD0D4DC)
-                                )
-                            }
-                            Text(
-                                text = current?.source?.tag ?: "AUDIO DECK · 44.1kHz",
-                                fontFamily = MonoFont,
-                                fontSize = 10.sp,
-                                color = Color(0xFFB0B5BF)
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = current?.title ?: "NO SIGNAL — 选择曲目开始播放",
-                                        fontFamily = SansFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = current?.artist ?: "MULTI-SOURCE DECK",
-                                        fontFamily = MonoFont,
-                                        fontSize = 10.sp,
-                                        color = Color(0xFFB0B5BF),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = if (current != null) {
-                                        "${formatMillis(playbackState.positionMs)} / ${formatMillis(playbackState.durationMs)}"
-                                    } else {
-                                        "00:00 / 00:00"
-                                    },
-                                    fontFamily = MonoFont,
-                                    fontSize = 10.sp,
-                                    color = Color(0xFFD0D4DC)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(2.5.dp)
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(Color(0xFF282C34))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(progress)
-                                        .fillMaxHeight()
-                                        .background(FieldnoteColors.AccentLime)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 紧贴黑屏下方的 3 颗紧凑型长方体机械按键（酸绿灯条，按下变橙 + 明显下压）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Mk1TransportKey(
-                        icon = Icons.Rounded.SkipPrevious,
-                        contentDescription = "上一首",
-                        onClick = onPrevious,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Mk1TransportKey(
-                        icon = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "播放/暂停",
-                        onClick = onTogglePlayPause,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Mk1TransportKey(
-                        icon = Icons.Rounded.SkipNext,
-                        contentDescription = "下一首",
-                        onClick = onNext,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // 3. 音乐合集区（标题 + 右侧「导入歌单」「+ 新建」并排小键帽 + 横向合集卡槽）
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 顶层：状态灯 + 曲名进度信息
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "音乐合集 · %02d".format(playlists.size),
-                        fontFamily = MonoFont,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
-                        color = FieldnoteColors.TextSecondary
-                    )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        TactileKey(
-                            onClick = onImportPlaylistClick,
-                            cornerRadius = 7.dp,
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                LedIndicator(color = FieldnoteColors.AccentLime, isActive = true, size = 5.dp)
-                                Text(
-                                    text = "导入歌单",
-                                    fontFamily = SansFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = FieldnoteColors.TextPrimary
-                                )
-                            }
-                        }
-
-                        TactileKey(
-                            onClick = onCreatePlaylistClick,
-                            cornerRadius = 7.dp,
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                LedIndicator(color = Mk1LedOrange, isActive = true, size = 5.dp)
-                                Text(
-                                    text = "+ 新建",
-                                    fontFamily = SansFont,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = FieldnoteColors.TextPrimary
-                                )
-                            }
-                        }
+                        LedIndicator(
+                            color = if (playbackState.isPlaying) FieldnoteColors.AccentLime else Mk1LedOrange,
+                            isActive = current != null,
+                            size = 6.dp
+                        )
+                        Text(
+                            text = when {
+                                current == null -> "STANDBY"
+                                playbackState.isPlaying -> "PLAYING"
+                                else -> "PAUSED"
+                            },
+                            fontFamily = MonoFont,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.sp,
+                            color = if (playbackState.isPlaying) FieldnoteColors.AccentLime else Color(0xFFD0D4DC)
+                        )
                     }
+                    Text(
+                        text = current?.source?.tag ?: "AUDIO DECK · 44.1kHz",
+                        fontFamily = MonoFont,
+                        fontSize = 10.sp,
+                        color = Color(0xFFB0B5BF)
+                    )
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(playlists, key = { it.id }) { pl ->
-                        TactileKey(
-                            onClick = { onOpenPlaylist(pl) },
-                            cornerRadius = 10.dp,
-                            modifier = Modifier.width(142.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    LedIndicator(
-                                        color = if (pl.isFavorites) Mk1LedOrange else FieldnoteColors.AccentLime,
-                                        isActive = true,
-                                        size = 6.dp
-                                    )
-                                    Text(
-                                        text = "${pl.trackCount} TRK",
-                                        fontFamily = MonoFont,
-                                        fontSize = 10.sp,
-                                        color = FieldnoteColors.TextTertiary
-                                    )
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = pl.name,
-                                    fontFamily = SansFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    color = FieldnoteColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = pl.subtitle,
-                                    fontFamily = MonoFont,
-                                    fontSize = 9.sp,
-                                    color = FieldnoteColors.TextTertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = current?.title ?: "NO SIGNAL — 选择曲目开始播放",
+                                fontFamily = SansFont,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = current?.artist ?: "MULTI-SOURCE DECK",
+                                fontFamily = MonoFont,
+                                fontSize = 10.sp,
+                                color = Color(0xFFB0B5BF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (current != null) {
+                                "${formatMillis(playbackState.positionMs)} / ${formatMillis(playbackState.durationMs)}"
+                            } else {
+                                "00:00 / 00:00"
+                            },
+                            fontFamily = MonoFont,
+                            fontSize = 10.sp,
+                            color = Color(0xFFD0D4DC)
+                        )
                     }
-                }
-            }
-        }
 
-        // 4. 音源过滤档位条
-        item {
-            val filters = listOf(
-                null to "全部",
-                SourceType.BILI to "B站",
-                SourceType.NCM to "网易云",
-                SourceType.QQ to "QQ",
-                SourceType.LOCAL to "本地"
-            )
-            val barShape = RoundedCornerShape(10.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(barShape)
-                    .background(recessedBg)
-                    .border(1.dp, recessedBorder, barShape)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                filters.forEach { (type, label) ->
-                    val active = selectedFilter == type
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (active) Mk1ScreenBlack else Color.Transparent)
-                            .clickable { onFilterChange(type) },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color(0xFF282C34))
                     ) {
-                        Text(
-                            text = label,
-                            fontFamily = SansFont,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.sp,
-                            color = if (active) FieldnoteColors.AccentLime else FieldnoteColors.TextSecondary
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .fillMaxHeight()
+                                .background(FieldnoteColors.AccentLime)
                         )
                     }
                 }
             }
         }
 
-        // 5. 检索结果面板（顶行嵌入紧凑型搜索框；切到「本地」时在搜索框边上显示本地扫描）
-        item {
-            val filtered = tracks.filter { selectedFilter == null || it.source == selectedFilter }
-            HardwarePanel(
-                cornerRadius = 10.dp,
-                modifier = Modifier.fillMaxWidth()
+        // 紧贴黑屏下方的 3 颗紧凑型长方体机械按键（酸绿灯条，按下变橙 + 明显下压）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Mk1TransportKey(
+                icon = Icons.Rounded.SkipPrevious,
+                contentDescription = "上一首",
+                onClick = onPrevious,
+                modifier = Modifier.weight(1f)
+            )
+            Mk1TransportKey(
+                icon = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = "播放/暂停",
+                onClick = onTogglePlayPause,
+                modifier = Modifier.weight(1f)
+            )
+            Mk1TransportKey(
+                icon = Icons.Rounded.SkipNext,
+                contentDescription = "下一首",
+                onClick = onNext,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistGallery(
+    playlists: List<PlaylistSummary>,
+    onOpenPlaylist: (PlaylistSummary) -> Unit,
+    onCreatePlaylistClick: () -> Unit,
+    onImportPlaylistClick: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "音乐合集 · %02d".format(playlists.size),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontFamily = MonoFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                letterSpacing = 0.8.sp,
+                color = FieldnoteColors.TextSecondary
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                TactileKey(
+                    onClick = onImportPlaylistClick,
+                    cornerRadius = 7.dp,
+                    modifier = Modifier.height(28.dp)
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        LedIndicator(color = FieldnoteColors.AccentLime, isActive = true, size = 5.dp)
+                        Text(
+                            text = "导入歌单",
+                            fontFamily = SansFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = FieldnoteColors.TextPrimary
+                        )
+                    }
+                }
+
+                TactileKey(
+                    onClick = onCreatePlaylistClick,
+                    cornerRadius = 7.dp,
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        LedIndicator(color = Mk1LedOrange, isActive = true, size = 5.dp)
+                        Text(
+                            text = "+ 新建",
+                            fontFamily = SansFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = FieldnoteColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(playlists, key = { it.id }) { pl ->
+                TactileKey(
+                    onClick = { onOpenPlaylist(pl) },
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.width(142.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "检索结果",
-                                fontFamily = SansFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = FieldnoteColors.TextPrimary
+                            LedIndicator(
+                                color = if (pl.isFavorites) Mk1LedOrange else FieldnoteColors.AccentLime,
+                                isActive = true,
+                                size = 6.dp
                             )
                             Text(
-                                text = "%02d".format(filtered.size),
+                                text = "${pl.trackCount} TRK",
                                 fontFamily = MonoFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 color = FieldnoteColors.TextTertiary
                             )
                         }
-
-                        // 仅在「本地」选项卡时，在搜索框左侧显示紧凑的本地扫描键
-                        if (selectedFilter == SourceType.LOCAL) {
-                            TactileKey(
-                                onClick = onImportLocalClick,
-                                cornerRadius = 8.dp,
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .padding(horizontal = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    LedIndicator(
-                                        color = FieldnoteColors.AccentLime,
-                                        isActive = true,
-                                        size = 5.dp
-                                    )
-                                    Text(
-                                        text = "扫描",
-                                        fontFamily = SansFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        color = FieldnoteColors.TextPrimary
-                                    )
-                                }
-                            }
-                        }
-
-                        // 自适应宽度的紧凑型内陷搜索框
-                        val searchShape = RoundedCornerShape(8.dp)
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .clip(searchShape)
-                                .background(recessedBg)
-                                .border(1.dp, recessedBorder, searchShape)
-                                .padding(start = 10.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = SansFont,
-                                    fontSize = 12.sp,
-                                    color = FieldnoteColors.TextPrimary
-                                ),
-                                cursorBrush = SolidColor(FieldnoteColors.AccentLime),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit(query) }),
-                                modifier = Modifier.weight(1f),
-                                decorationBox = { inner ->
-                                    if (query.isEmpty()) {
-                                        Text(
-                                            text = "搜歌名...",
-                                            fontFamily = SansFont,
-                                            fontSize = 12.sp,
-                                            color = FieldnoteColors.TextTertiary
-                                        )
-                                    }
-                                    inner()
-                                }
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Mk1ScreenBlack)
-                                    .clickable { onSearchSubmit(query) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "搜索",
-                                    tint = if (isSearching) Mk1LedOrange else FieldnoteColors.AccentLime,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    if (filtered.isEmpty()) {
+                        Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (isSearching) {
-                                "正在聚合检索全端与本地曲库..."
-                            } else if (selectedFilter == SourceType.LOCAL) {
-                                "点击上方「扫描」导入手机本地音乐，或在搜索框内检索"
-                            } else {
-                                "在右上角输入歌名搜索，支持三端在线与本地曲库聚合播放"
-                            },
+                            text = pl.name,
                             fontFamily = SansFont,
-                            fontSize = 12.sp,
-                            color = FieldnoteColors.TextTertiary,
-                            modifier = Modifier.padding(vertical = 16.dp)
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = FieldnoteColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    } else {
-                        filtered.forEachIndexed { idx, track ->
-                            if (idx > 0) {
-                                HorizontalDivider(
-                                    color = FieldnoteColors.BorderHairline,
-                                    thickness = 0.6.dp
-                                )
-                            }
-                            val isPlayingThis = playbackState.currentTrack?.id == track.id
-                            TrackRow(
-                                index = idx + 1,
-                                track = track,
-                                isActive = isPlayingThis,
-                                isFav = track.id in favoriteTrackIds,
-                                onClick = { onTrackClick(filtered, idx) },
-                                onToggleFav = { onToggleFavorite(track) },
-                                onAddToPlaylist = { onAddToPlaylistClick(track) }
-                            )
-                        }
+                        Text(
+                            text = pl.subtitle,
+                            fontFamily = MonoFont,
+                            fontSize = 9.sp,
+                            color = FieldnoteColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(
+    tracks: List<Track>,
+    isSearching: Boolean,
+    currentTrackId: String?,
+    favoriteTrackIds: Set<String>,
+    onTrackClick: (List<Track>, Int) -> Unit,
+    onToggleFavorite: (Track) -> Unit,
+    onAddToPlaylistClick: (Track) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 96.dp)
+    ) {
+        item {
+            Text(
+                text = when {
+                    isSearching -> "正在检索…"
+                    tracks.isEmpty() -> "未找到歌曲，请更换关键词或音源再试"
+                    else -> "检索结果 · %02d".format(tracks.size)
+                },
+                color = FieldnoteColors.TextSecondary,
+                fontFamily = MonoFont,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        }
+        if (!isSearching) {
+            itemsIndexed(tracks) { index, track ->
+                if (index > 0) {
+                    HorizontalDivider(color = FieldnoteColors.BorderHairline, thickness = 0.6.dp)
+                }
+                TrackRow(
+                    index = index + 1,
+                    track = track,
+                    isActive = currentTrackId == track.id,
+                    isFav = track.id in favoriteTrackIds,
+                    onClick = { onTrackClick(tracks, index) },
+                    onToggleFav = { onToggleFavorite(track) },
+                    onAddToPlaylist = { onAddToPlaylistClick(track) }
+                )
             }
         }
     }
@@ -713,7 +625,7 @@ private fun Mk1TransportKey(
 }
 
 @Composable
-private fun TrackRow(
+internal fun TrackRow(
     index: Int,
     track: Track,
     isActive: Boolean,

@@ -1,5 +1,6 @@
 package com.fieldnote.music.data.local
 
+import com.fieldnote.music.BuildConfig
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
@@ -33,7 +34,7 @@ class BackupManager(
         val dir = File(context.cacheDir, "logs").apply { mkdirs() }
         val file = File(dir, FieldnoteLogger.defaultLogFileName())
         val content = FieldnoteLogger.exportReportText(
-            appVersion = "0.6.0",
+            appVersion = BuildConfig.VERSION_NAME,
             sourceStatus = buildSourceStatusSummary(),
             onlyErrors = onlyErrors
         )
@@ -68,7 +69,7 @@ class BackupManager(
         val rootObj = buildJsonObject {
             put("schema", "fieldnote-backup-v1")
             put("exported_at", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date()))
-            put("platform", "android-0.6.0")
+            put("platform", "android-${BuildConfig.VERSION_NAME}")
 
             // 兼容桌面端 favorites 字段
             putJsonArray("favorites") {

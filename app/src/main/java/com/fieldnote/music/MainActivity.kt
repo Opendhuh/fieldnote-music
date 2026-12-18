@@ -64,7 +64,10 @@ import com.fieldnote.music.ui.accounts.WebLoginDialog
 import com.fieldnote.music.ui.calendar.CalendarScreen
 import com.fieldnote.music.ui.calendar.buildLast30DateKeys
 import com.fieldnote.music.ui.diary.DiaryScreen
+import com.fieldnote.music.ui.home.DailyRecommendScreen
+import com.fieldnote.music.ui.home.HolographicUrCards
 import com.fieldnote.music.ui.home.HomeScreen
+import com.fieldnote.music.ui.home.RecommendationState
 import com.fieldnote.music.ui.player.DeskModeScreen
 import com.fieldnote.music.ui.player.NowPlayingScreen
 import com.fieldnote.music.ui.player.QueueDialog
@@ -77,7 +80,13 @@ import androidx.compose.animation.scaleOut
 import com.fieldnote.music.ui.settings.SettingsScreen
 import com.fieldnote.music.ui.splash.SplashScreen
 import com.fieldnote.music.widget.FieldnoteWidgetProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -156,6 +165,7 @@ class MainActivity : ComponentActivity() {
                 var selectedFilter by remember { mutableStateOf<SourceType?>(null) }
                 var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
                 var isSearching by remember { mutableStateOf(false) }
+                var searchJob by remember { mutableStateOf<Job?>(null) }
 
                 var accounts by remember { mutableStateOf<List<AccountState>>(emptyList()) }
                 var showNowPlaying by remember { openPlayerSignal }
@@ -200,7 +210,42 @@ class MainActivity : ComponentActivity() {
                 val selectedDayHistory by dao.observeHistoryByDate(selectedCalendarDate).collectAsState(initial = emptyList())
                 val selectedDayDiaries by dao.observeDiariesByDate(selectedCalendarDate).collectAsState(initial = emptyList())
 
+                val recommendations = remember {
+                    RecommendationState(
+                        app, scope,
+                        onLoginRequired = { currentTab = MainTab.ACCOUNTS },
+                        onOpenQueue = { showQueue = true }
+                    )
+                }
+                DisposableEffect(recommendations) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) recommendations.syncSessionAndDay()
+                    }
+                    lifecycle.addObserver(observer)
+                    onDispose { lifecycle.removeObserver(observer) }
+                }
+                LaunchedEffect(recommendations) {
+                    while (true) {
+                        val tomorrow = java.time.LocalDate.now().plusDays(1)
+                            .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        delay((tomorrow - System.currentTimeMillis()).coerceAtLeast(1000L))
+                        recommendations.syncSessionAndDay()
+                    }
+                }
+                val inLibrary = currentTab == MainTab.HOME && activePlaylist == null &&
+                    !(showNowPlaying && playbackState.currentTrack != null)
+                LaunchedEffect(inLibrary) {
+                    if (!inLibrary) {
+                        recommendations.cancelPending()
+                        searchJob?.cancel()
+                        tracks = emptyList()
+                        selectedFilter = null
+                        isSearching = false
+                    }
+                }
+
                 fun refreshAccounts() {
+                    recommendations.syncSessionAndDay()
                     scope.launch {
                         accounts = withContext(Dispatchers.IO) {
                             SourceType.entries.filter { it != SourceType.LOCAL }.mapNotNull { app.providers[it]?.checkAuthStatus() }
@@ -243,6 +288,39 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     return added to imported.size
+                }
+
+                fun toggleFavorite(track: Track) {
+                    val favId = favoritesPlaylistId ?: return
+                    scope.launch(Dispatchers.IO) {
+                        if (playlistDao.countTrackInPlaylist(favId, track.id) > 0) {
+                            playlistDao.removeTrackFromPlaylist(favId, track.id)
+                        } else {
+                            playlistDao.insertTrack(PlaylistTrackEntity.fromTrack(favId, track))
+                        }
+                    }
+                }
+
+                fun search(keyword: String, source: SourceType?) {
+                    searchJob?.cancel()
+                    tracks = emptyList()
+                    isSearching = keyword.isNotBlank()
+                    if (!isSearching) return
+                    recommendations.cancelPending()
+                    val targets = source?.let { listOf(it) } ?: SourceType.entries
+                    searchJob = scope.launch {
+                        try {
+                            val merged = withContext(Dispatchers.IO) {
+                                targets.map { src ->
+                                    async { app.providers[src]?.search(keyword)?.getOrNull().orEmpty() }
+                                }.awaitAll().flatten()
+                            }
+                            ensureActive()
+                            tracks = merged
+                        } finally {
+                            if (isActive) isSearching = false
+                        }
+                    }
                 }
 
                 fun startMediaStoreScan() {
@@ -351,6 +429,22 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    recommendations.showDaily -> {
+                        val songs = recommendations.daily.orEmpty()
+                        DailyRecommendScreen(
+                            date = recommendations.date,
+                            tracks = songs,
+                            currentTrackId = playbackState.currentTrack?.id,
+                            favoriteTrackIds = favoriteTrackIds,
+                            refreshing = recommendations.dailyLoading,
+                            onBack = recommendations::closeDaily,
+                            onRefresh = { recommendations.openDaily(refresh = true) },
+                            onPlay = { player.playFromQueue(songs, it) },
+                            onToggleFavorite = ::toggleFavorite,
+                            onAddToPlaylist = { trackPendingAddToPlaylist = it }
+                        )
+                    }
+
                     activePlaylist != null -> {
                         val pl = activePlaylist!!
                         val plEntities by playlistDao.observeTracksInPlaylist(pl.id).collectAsState(initial = emptyList())
@@ -419,47 +513,39 @@ class MainActivity : ComponentActivity() {
                                     selectedFilter = selectedFilter,
                                     playbackState = playbackState,
                                     onFilterChange = { selectedFilter = it },
-                                    onSearchSubmit = { keyword ->
-                                        if (keyword.isBlank()) return@HomeScreen
-                                        scope.launch {
-                                            isSearching = true
-                                            val targets = selectedFilter?.let { listOf(it) } ?: SourceType.entries
-                                            val merged = withContext(Dispatchers.IO) {
-                                                targets.map { src ->
-                                                    async {
-                                                        app.providers[src]?.search(keyword)?.getOrDefault(emptyList())
-                                                            ?: emptyList()
-                                                    }
-                                                }.awaitAll().flatten()
-                                            }
-                                            tracks = merged
-                                            isSearching = false
-                                        }
-                                    },
-                                    onTrackClick = { list, idx -> player.playFromQueue(list, idx) },
-                                    onToggleFavorite = { track ->
-                                        val favId = favoritesPlaylistId ?: return@HomeScreen
-                                        scope.launch(Dispatchers.IO) {
-                                            if (playlistDao.countTrackInPlaylist(favId, track.id) > 0) {
-                                                playlistDao.removeTrackFromPlaylist(favId, track.id)
-                                            } else {
-                                                playlistDao.insertTrack(PlaylistTrackEntity.fromTrack(favId, track))
-                                            }
-                                        }
+                                    onOpenSearch = recommendations::cancelPending,
+                                    onSearchSubmit = ::search,
+                                    onTrackClick = player::playFromQueue,
+                                    onToggleFavorite = ::toggleFavorite,
+                                    recommendationCards = {
+                                        HolographicUrCards(
+                                            date = recommendations.date,
+                                            dailyCount = recommendations.daily?.size,
+                                            dailyLoading = recommendations.dailyLoading,
+                                            pulseLoading = recommendations.pulseLoading,
+                                            pulseCount = recommendations.pulseCount(playbackState.queue),
+                                            onDaily = { recommendations.openDaily() },
+                                            onPulse = recommendations::startPulse
+                                        )
                                     },
                                     onAddToPlaylistClick = { trackPendingAddToPlaylist = it },
                                     onOpenPlaylist = { activePlaylist = it },
-                                    onCreatePlaylistClick = { showCreatePlaylist = true },
+                                    onCreatePlaylistClick = {
+                                        recommendations.cancelPending()
+                                        showCreatePlaylist = true
+                                    },
                                     onImportPlaylistClick = {
+                                        recommendations.cancelPending()
                                         importError = null
                                         showImportPlaylist = true
                                     },
                                     onImportLocalClick = {
+                                        recommendations.cancelPending()
                                         localImportStatus = null
                                         showLocalImport = true
                                     },
                                     onOpenAccounts = { currentTab = MainTab.ACCOUNTS },
-                                    onOpenPlayer = { showNowPlaying = true },
+                                    onOpenPlayer = { if (playbackState.currentTrack != null) showNowPlaying = true },
                                     onTogglePlayPause = { player.togglePlayPause() },
                                     onPrevious = { player.playPrevious() },
                                     onNext = { player.playNext() },

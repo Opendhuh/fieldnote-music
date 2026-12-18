@@ -1,5 +1,6 @@
 package com.fieldnote.music.ui.settings
 
+import com.fieldnote.music.BuildConfig
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -46,7 +47,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         if (uri != null) {
             runCatching {
                 val report = FieldnoteLogger.exportReportText(
-                    appVersion = "0.6.0",
+                    appVersion = BuildConfig.VERSION_NAME,
                     sourceStatus = app.backupManager.buildSourceStatusSummary(),
                     onlyErrors = filterLevel == LogLevel.ERROR
                 )
@@ -198,7 +199,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             NeuButton(
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val report = FieldnoteLogger.exportReportText("0.6.0", app.backupManager.buildSourceStatusSummary(), filterLevel == LogLevel.ERROR)
+                    val report = FieldnoteLogger.exportReportText(BuildConfig.VERSION_NAME, app.backupManager.buildSourceStatusSummary(), filterLevel == LogLevel.ERROR)
                     cm.setPrimaryClip(ClipData.newPlainText("FieldnoteLogs", report))
                     Toast.makeText(context, "已复制日志文本", Toast.LENGTH_SHORT).show()
                 },

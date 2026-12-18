@@ -191,26 +191,17 @@ class PlaylistImporter(
         ImportedPlaylist(name = title, subtitle = "NCM LIST · $pid", tracks = tracks)
     }.onFailure { FieldnoteLogger.e("IMPORT", "网易云歌单导入失败", it) }
 
-    private fun parseNcmTrack(obj: JsonObject): Track? {
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return null
-        val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "未知歌曲"
-        val artists = obj["ar"]?.jsonArray?.mapNotNull {
-            it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-        }?.joinToString(" / ").orEmpty().ifBlank { "未知歌手" }
-        val cover = obj["al"]?.jsonObject?.get("picUrl")?.jsonPrimitive?.contentOrNull.orEmpty()
-            .replace("http://", "https://")
-        val durationMs = obj["dt"]?.jsonPrimitive?.longOrNull ?: 0L
-        return Track(
-            id = "NCM:$id",
-            source = SourceType.NCM,
-            sourceId = id,
-            title = name,
-            artist = artists,
-            coverUrl = cover,
-            durationMs = durationMs,
-            qualityTag = "NCM 320K"
-        )
-    }
+    private val recommendations = NcmRecommendations(client, ua) { vault.getCookie(SourceType.NCM) }
+
+    suspend fun fetchNcmDailyRecommend(): Result<ImportedPlaylist> = recommendations.daily()
+
+    suspend fun fetchNcmHeartbeatMode(seedSongId: String, playlistId: String): Result<ImportedPlaylist> =
+        recommendations.heartbeat(seedSongId, playlistId)
+
+    suspend fun fetchNcmPulse(
+        currentNcmSongId: String?,
+        localFavoriteNcmSongIds: List<String> = emptyList()
+    ): Result<ImportedPlaylist> = recommendations.pulse(currentNcmSongId, localFavoriteNcmSongIds)
 
     suspend fun importQqPlaylist(rawInput: String): Result<ImportedPlaylist> = runCatching {
         var resolved = rawInput
@@ -279,4 +270,26 @@ class PlaylistImporter(
         FieldnoteLogger.i("IMPORT", "QQ 音乐歌单导入成功: $title (${tracks.size} 首)")
         ImportedPlaylist(name = title, subtitle = "QQ LIST · $disstid", tracks = tracks)
     }.onFailure { FieldnoteLogger.e("IMPORT", "QQ 音乐歌单导入失败", it) }
+}
+
+/** 普通歌单、日推和心动使用相同的曲目 ID 与元数据映射。 */
+internal fun parseNcmTrack(obj: JsonObject): Track? {
+    val id = obj.ncmId("id") ?: return null
+    val artists = (obj["ar"] as? JsonArray) ?: (obj["artists"] as? JsonArray)
+    val album = (obj["al"] as? JsonObject) ?: (obj["album"] as? JsonObject)
+    val duration = (obj["dt"] as? JsonPrimitive)?.longOrNull
+        ?: (obj["duration"] as? JsonPrimitive)?.longOrNull ?: 0L
+    return Track(
+        id = "NCM:$id",
+        source = SourceType.NCM,
+        sourceId = id,
+        title = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: "未知歌曲",
+        artist = artists.orEmpty().mapNotNull { artist ->
+            ((artist as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
+        }.joinToString(" / ").ifBlank { "未知歌手" },
+        coverUrl = (album?.get("picUrl") as? JsonPrimitive)?.contentOrNull.orEmpty()
+            .replace("http://", "https://"),
+        durationMs = duration,
+        qualityTag = "NCM 320K"
+    )
 }

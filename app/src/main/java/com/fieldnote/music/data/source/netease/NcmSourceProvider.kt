@@ -2,6 +2,7 @@ package com.fieldnote.music.data.source.netease
 
 import com.fieldnote.music.core.crypto.CookieVault
 import com.fieldnote.music.core.log.FieldnoteLogger
+import com.fieldnote.music.data.source.ncmSessionToken
 import com.fieldnote.music.domain.model.*
 import com.fieldnote.music.domain.source.MusicSourceProvider
 import kotlinx.serialization.json.*
@@ -28,7 +29,7 @@ class NcmSourceProvider(
         val cookie = vault.getCookie(SourceType.NCM).orEmpty()
         return AccountState(
             source = SourceType.NCM,
-            isLoggedIn = cookie.contains("MUSIC_U="),
+            isLoggedIn = ncmSessionToken(cookie) != null,
             cookieKeyHint = "MUSIC_U · 320K / FLAC"
         )
     }

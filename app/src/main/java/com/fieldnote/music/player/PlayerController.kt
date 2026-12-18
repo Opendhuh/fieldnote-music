@@ -56,6 +56,9 @@ class PlayerController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var mediaController: MediaController? = null
+    private var selectionJob: Job? = null
+    var selectionRevision: Long = 0
+        private set
     private var lastWidgetPushMs: Long = 0L
     private val preResolvedCache = java.util.concurrent.ConcurrentHashMap<String, Pair<StreamInfo, Long>>()
     private var preResolvingTrackId: String? = null
@@ -120,8 +123,10 @@ class PlayerController(
     }
 
     private fun playTrackInternal(track: Track) {
-        val provider = providers[track.source] ?: return
-        scope.launch {
+        if (track.source !in providers) return
+        selectionRevision++
+        selectionJob?.cancel()
+        selectionJob = scope.launch {
             _state.value = _state.value.copy(
                 currentTrack = track,
                 isLoading = true,
@@ -151,6 +156,7 @@ class PlayerController(
                 resolveWithRetryAndFallback(track)
             }
 
+            ensureActive()
             result.onSuccess { stream ->
                 HeaderRegistry.register(stream.url, stream.headers)
                 val item = MediaItem.Builder()

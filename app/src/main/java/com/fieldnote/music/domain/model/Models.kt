@@ -1,5 +1,7 @@
 package com.fieldnote.music.domain.model
 
+import kotlinx.serialization.Serializable
+
 enum class SourceType(val tag: String, val displayName: String) {
     BILI("BILI", "Bilibili 音频"),
     NCM("NCM", "网易云音乐"),
@@ -13,6 +15,7 @@ enum class LoopMode(val label: String) {
     SHUFFLE("随机播放")
 }
 
+@Serializable
 data class Track(
     val id: String,
     val source: SourceType,
