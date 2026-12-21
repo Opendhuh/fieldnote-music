@@ -24,7 +24,9 @@ data class Track(
     val artist: String,
     val coverUrl: String,
     val durationMs: Long,
-    val qualityTag: String = "192K DASH"
+    val qualityTag: String = "192K DASH",
+    // Older Room rows and daily snapshots still carry the original display string.
+    val artistCredits: List<Artist> = emptyList()
 )
 
 data class StreamInfo(

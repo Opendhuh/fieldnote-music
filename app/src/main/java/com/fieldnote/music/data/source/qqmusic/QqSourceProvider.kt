@@ -1,6 +1,7 @@
 package com.fieldnote.music.data.source.qqmusic
 
 import com.fieldnote.music.core.crypto.CookieVault
+import com.fieldnote.music.data.source.qqTrack
 import com.fieldnote.music.core.log.FieldnoteLogger
 import com.fieldnote.music.domain.model.*
 import com.fieldnote.music.domain.source.MusicSourceProvider
@@ -62,30 +63,7 @@ class QqSourceProvider(
             ?.jsonObject?.get("song")?.jsonObject?.get("list")?.jsonArray
             ?: emptyList()
 
-        list.mapNotNull { el ->
-            val obj = el.jsonObject
-            val mid = obj["mid"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "未知歌曲"
-            val singers = obj["singer"]?.jsonArray?.mapNotNull {
-                it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-            }?.joinToString(" / ").orEmpty().ifBlank { "未知歌手" }
-            val albumMid = obj["album"]?.jsonObject?.get("mid")?.jsonPrimitive?.contentOrNull.orEmpty()
-            val cover = if (albumMid.isNotBlank()) {
-                "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
-            } else ""
-            val durationMs = (obj["interval"]?.jsonPrimitive?.longOrNull ?: 0L) * 1000L
-
-            Track(
-                id = "QQ:$mid",
-                source = SourceType.QQ,
-                sourceId = mid,
-                title = name,
-                artist = singers,
-                coverUrl = cover,
-                durationMs = durationMs,
-                qualityTag = "QQ M4A"
-            )
-        }.also { FieldnoteLogger.i("QQ", "搜索返回 ${it.size} 条") }
+        list.mapNotNull { (it as? JsonObject)?.qqTrack("QQ M4A") }.also { FieldnoteLogger.i("QQ", "搜索返回 ${it.size} 条") }
     }.onFailure { FieldnoteLogger.e("QQ", "搜索异常", it) }
 
     override suspend fun resolveStream(track: Track): Result<StreamInfo> = runCatching {

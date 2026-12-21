@@ -1,6 +1,7 @@
 package com.fieldnote.music.data.source.bilibili
 
 import com.fieldnote.music.core.crypto.CookieVault
+import com.fieldnote.music.data.source.biliTrack
 import com.fieldnote.music.core.log.FieldnoteLogger
 import com.fieldnote.music.domain.model.*
 import com.fieldnote.music.domain.source.MusicSourceProvider
@@ -48,28 +49,7 @@ class BiliSourceProvider(
         val results = json.parseToJsonElement(body).jsonObject["data"]
             ?.jsonObject?.get("result")?.jsonArray ?: emptyList()
 
-        results.mapNotNull { el ->
-            val obj = el.jsonObject
-            val bvid = obj["bvid"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val rawTitle = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                .replace(Regex("<.*?>"), "")
-            val author = obj["author"]?.jsonPrimitive?.contentOrNull ?: "UP主"
-            val pic = obj["pic"]?.jsonPrimitive?.contentOrNull.orEmpty().let {
-                if (it.startsWith("//")) "https:$it" else it
-            }
-            val durationMs = parseBiliDuration(obj["duration"]?.jsonPrimitive?.contentOrNull ?: "0:00")
-
-            Track(
-                id = "BILI:$bvid",
-                source = SourceType.BILI,
-                sourceId = bvid,
-                title = rawTitle,
-                artist = author,
-                coverUrl = pic,
-                durationMs = durationMs,
-                qualityTag = "192K DASH"
-            )
-        }.also { FieldnoteLogger.i("BILI", "搜索返回 ${it.size} 条") }
+        results.mapNotNull { (it as? JsonObject)?.biliTrack() }.also { FieldnoteLogger.i("BILI", "搜索返回 ${it.size} 条") }
     }.onFailure { FieldnoteLogger.e("BILI", "搜索异常", it) }
 
     override suspend fun resolveStream(track: Track): Result<StreamInfo> = runCatching {
@@ -109,13 +89,4 @@ class BiliSourceProvider(
 
         StreamInfo(url = audioUrl, headers = baseHeaders(), bitrateTag = bitrateTag)
     }.onFailure { FieldnoteLogger.e("BILI", "解析流失败: ${track.sourceId}", it) }
-
-    private fun parseBiliDuration(text: String): Long {
-        val parts = text.split(":").mapNotNull { it.toLongOrNull() }
-        return when (parts.size) {
-            2 -> (parts[0] * 60 + parts[1]) * 1000L
-            3 -> (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000L
-            else -> 0L
-        }
-    }
 }

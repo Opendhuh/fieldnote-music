@@ -1,6 +1,10 @@
 package com.fieldnote.music.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.fieldnote.music.core.theme.frameworkRadius
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -49,6 +53,10 @@ fun NeuButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
+    val down by animateFloatAsState(
+        if (pressed && !FieldnoteColors.ReduceMotion) 1f else 0f,
+        tween(FieldnoteColors.MotionMs), label = "keyTravel"
+    )
     val surfaceModifier = when {
         isCharcoal -> Modifier.neumorphicRaised(
             cornerRadius = cornerRadius,
@@ -61,8 +69,19 @@ fun NeuButton(
 
     Box(
         modifier = modifier
+            .graphicsLayer {
+                val travel = when (FieldnoteColors.FrameworkId) {
+                    "brutal" -> 2f
+                    "alloy", "construct" -> 1.5f
+                    else -> 0f
+                }
+                translationY = travel.dp.toPx() * down
+                translationX = if (FieldnoteColors.FrameworkId == "brutal") translationY else 0f
+                scaleX = 1f - .025f * down
+                scaleY = scaleX
+            }
             .then(surfaceModifier)
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(RoundedCornerShape(frameworkRadius(cornerRadius)))
             .clickable(interactionSource = interactionSource, indication = null) {
                 if (FieldnoteColors.HapticEnabled) {
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

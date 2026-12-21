@@ -50,6 +50,10 @@ fun PlaylistDetailScreen(
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var pickerMode by remember { mutableStateOf<String?>(null) } // "MOVE" | "COPY" | null
 
+    androidx.activity.compose.BackHandler(enabled = selectionMode && pickerMode == null) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
     val targetPlaylists = remember(allPlaylists, playlist.id) {
         allPlaylists.filter { it.id != playlist.id }
     }
@@ -80,7 +84,7 @@ fun PlaylistDetailScreen(
                     cornerRadius = 99.dp,
                     modifier = Modifier.size(42.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = FieldnoteColors.Charcoal)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = FieldnoteColors.TextPrimary)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(
@@ -147,7 +151,7 @@ fun PlaylistDetailScreen(
                         Text(
                             if (selectionMode) "完成" else "多选整理",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (selectionMode) FieldnoteColors.AccentLime else FieldnoteColors.TextPrimary,
+                            color = if (selectionMode) FieldnoteColors.AccentInk else FieldnoteColors.TextPrimary,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
@@ -270,14 +274,14 @@ fun PlaylistDetailScreen(
                     cornerRadius = 12.dp,
                     modifier = Modifier.weight(1.2f).height(38.dp)
                 ) {
-                    Text("移动到 (${selectedIds.size})", style = MaterialTheme.typography.labelMedium, color = FieldnoteColors.Charcoal)
+                    Text("移动到 (${selectedIds.size})", style = MaterialTheme.typography.labelMedium, color = FieldnoteColors.TextPrimary)
                 }
                 NeuButton(
                     onClick = { pickerMode = "COPY" },
                     cornerRadius = 12.dp,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
-                    Text("复制到...", style = MaterialTheme.typography.labelMedium, color = FieldnoteColors.Charcoal)
+                    Text("复制到...", style = MaterialTheme.typography.labelMedium, color = FieldnoteColors.TextPrimary)
                 }
                 Text(
                     text = "批量移除",
@@ -354,7 +358,7 @@ fun PlaylistDetailScreen(
                                         Text(
                                             if (isMove) "移入 →" else "复制 →",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = FieldnoteColors.Charcoal
+                                            color = FieldnoteColors.TextPrimary
                                         )
                                     }
                                 }
@@ -398,7 +402,7 @@ fun CreatePlaylistDialog(
                     onValueChange = { name = it },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,
-                    cursorBrush = SolidColor(FieldnoteColors.Charcoal),
+                    cursorBrush = SolidColor(FieldnoteColors.AccentInk),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
@@ -525,7 +529,7 @@ fun ImportPlaylistDialog(
                     value = input,
                     onValueChange = { input = it },
                     textStyle = MaterialTheme.typography.bodyMedium,
-                    cursorBrush = SolidColor(FieldnoteColors.Charcoal),
+                    cursorBrush = SolidColor(FieldnoteColors.AccentInk),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(78.dp)

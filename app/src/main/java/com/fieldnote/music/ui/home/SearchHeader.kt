@@ -1,6 +1,6 @@
 package com.fieldnote.music.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -48,12 +52,13 @@ private val searchSources = listOf(
     SourceType.QQ to "QQ",
     SourceType.LOCAL to "本地"
 )
-private val searchLime = Color(0xFFC6FF00)
 
 @Composable
 internal fun SearchHeader(
     authMap: Map<SourceType, Boolean>,
     expanded: Boolean,
+    artistMode: Boolean,
+    onArtistModeChange: (Boolean) -> Unit,
     query: String,
     selectedFilter: SourceType?,
     onToggle: () -> Unit,
@@ -63,66 +68,84 @@ internal fun SearchHeader(
     onSubmit: () -> Unit,
     onImportLocal: () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "FIELDNOTE // MK-I",
-                    fontFamily = MonoFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.4.sp,
-                    color = FieldnoteColors.TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "曲库总览",
-                    fontFamily = SansFont,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    color = FieldnoteColors.TextPrimary
-                )
+    val framework = FieldnoteColors.FrameworkId
+    val heavy = framework == "brutal" || framework == "construct"
+    val primary = FieldnoteColors.TextPrimary
+    val accent = FieldnoteColors.AccentInk
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 49.dp), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(30.dp, 25.dp)) {
+                if (framework == "construct") {
+                    drawPath(Path().apply {
+                        moveTo(0f, size.height * .2f)
+                        lineTo(size.width, 0f)
+                        lineTo(size.width * .25f, size.height)
+                        close()
+                    }, accent)
+                } else {
+                    listOf(12, 18, 25, 17, 12).forEachIndexed { index, height ->
+                        val x = (2 + index * 6.4f).dp.toPx()
+                        val half = (height.dp.toPx() - 3.dp.toPx()) * .5f
+                        drawLine(if (heavy) primary else accent, Offset(x, center.y - half),
+                            Offset(x, center.y + half), strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                }
             }
-            HardwarePanel(
-                backgroundColor = Color(0xFF242629),
-                borderColor = if (expanded) searchLime else Color(0xFF3A3D42),
-                modifier = Modifier.size(34.dp).clickable(role = Role.Button, onClick = onToggle)
+            Text(
+                "FIELDNOTE", Modifier.weight(1f).padding(start = 10.dp),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black,
+                fontSize = if (framework == "brutal") 22.sp else 17.sp,
+                letterSpacing = if (framework == "brutal") (-1).sp else 2.7.sp,
+                color = if (framework in listOf("scope", "maximal")) accent else primary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = if (expanded) "收起搜索" else "搜索歌曲或歌手",
+                tint = if (expanded) accent else primary,
+                modifier = Modifier.size(48.dp).clickable(role = Role.Button, onClick = onToggle).padding(12.dp)
+            )
+            Box(Modifier.size(1.dp, 19.dp).background(FieldnoteColors.BorderHairline))
+            Row(
+                modifier = Modifier.heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "打开账号", onClick = onOpenAccounts)
+                    .padding(start = 12.dp, end = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = if (expanded) "收起搜索" else "检索音乐",
-                    tint = if (expanded) searchLime else Color.White,
-                    modifier = Modifier.align(Alignment.Center).size(18.dp)
-                )
-            }
-            HardwarePanel(
-                modifier = Modifier.height(34.dp).clickable(
-                    role = Role.Button, onClickLabel = "打开账号", onClick = onOpenAccounts
-                )
-            ) {
-                Row(
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "SRC",
-                        fontFamily = MonoFont,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = FieldnoteColors.TextTertiary
-                    )
-                    LedIndicator(isActive = authMap[SourceType.BILI] == true, size = 6.dp)
-                    LedIndicator(isActive = authMap[SourceType.NCM] == true, size = 6.dp)
-                    LedIndicator(isActive = authMap[SourceType.QQ] == true, size = 6.dp)
+                Text("SRC", fontFamily = MonoFont, fontSize = 13.sp, letterSpacing = 1.sp,
+                    fontWeight = FontWeight.Bold, color = primary)
+                listOf(SourceType.BILI, SourceType.NCM, SourceType.QQ).forEach { source ->
+                    LedIndicator(isActive = authMap[source] == true, size = 6.dp)
                 }
             }
         }
-        AnimatedVisibility(visible = expanded) {
+        HorizontalDivider(
+            thickness = if (heavy) 3.dp else 1.dp,
+            color = if (heavy) primary else FieldnoteColors.BorderHairline
+        )
+        if (framework == "paper" || framework == "maximal") {
+            Spacer(Modifier.height(2.dp))
+            HorizontalDivider(color = FieldnoteColors.BorderHairline)
+        }
+        if (!expanded) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 49.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "曲库总览", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                    fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-.6).sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                val sticker = framework == "brutal"
+                Text(
+                    "LIBRARY  /  01",
+                    modifier = if (sticker) Modifier.border(2.dp, primary).background(FieldnoteColors.AccentLime)
+                        .padding(horizontal = 8.dp, vertical = 4.dp) else Modifier,
+                    fontFamily = MonoFont, fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp, letterSpacing = 1.4.sp,
+                    color = if (sticker) FieldnoteColors.OnAccent else FieldnoteColors.TextSecondary
+                )
+            }
+        } else {
             Column(
                 modifier = Modifier.padding(top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -134,6 +157,7 @@ internal fun SearchHeader(
                     MusicSearchField(
                         modifier = Modifier.weight(1f),
                         query = query,
+                        artistMode = artistMode,
                         onQueryChange = onQueryChange,
                         onSubmit = onSubmit,
                         onCollapse = onToggle
@@ -152,6 +176,23 @@ internal fun SearchHeader(
                     }
                 }
 
+                Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("歌曲", "歌手").forEachIndexed { index, label ->
+                        val selected = artistMode == (index == 1)
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 40.dp)
+                                .selectable(selected = selected, role = Role.Tab) { onArtistModeChange(index == 1) }
+                        ) {
+                            Text(label, modifier = Modifier.align(Alignment.Center),
+                                color = if (selected) accent else FieldnoteColors.TextSecondary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp)
+                            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .height(if (selected) 3.dp else 1.dp)
+                                .background(if (selected) accent else FieldnoteColors.BorderHairline))
+                        }
+                    }
+                }
                 SourceSelector(selectedFilter, onSelectFilter)
             }
         }
@@ -162,6 +203,7 @@ internal fun SearchHeader(
 private fun MusicSearchField(
     modifier: Modifier,
     query: String,
+    artistMode: Boolean,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onCollapse: () -> Unit
@@ -198,7 +240,7 @@ private fun MusicSearchField(
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                "检索音乐...",
+                                if (artistMode) "搜索歌手或 UP 主" else "搜索歌曲",
                                 color = FieldnoteColors.TextTertiary,
                                 fontFamily = SansFont,
                                 fontSize = 14.sp,
@@ -232,14 +274,14 @@ private fun SourceSelector(selectedFilter: SourceType?, onSelectFilter: (SourceT
         modifier = Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        val shape = RoundedCornerShape(50)
+        val shape = RoundedCornerShape(if (FieldnoteColors.FrameworkId in listOf("brutal", "construct")) 0.dp else 20.dp)
         searchSources.forEach { (source, label) ->
             val active = source == selectedFilter
             Box(
                 modifier = Modifier.weight(1f).heightIn(min = 32.dp)
                     .clip(shape)
-                    .background(if (active) searchLime else FieldnoteColors.SurfaceRaised)
-                    .border(1.dp, if (active) searchLime else FieldnoteColors.BorderHairline, shape)
+                    .background(if (active) FieldnoteColors.AccentLime else FieldnoteColors.SurfaceRaised)
+                    .border(1.dp, if (active) FieldnoteColors.AccentLime else FieldnoteColors.BorderHairline, shape)
                     .selectable(selected = active, role = Role.RadioButton) { onSelectFilter(source) },
                 contentAlignment = Alignment.Center
             ) {
@@ -248,7 +290,7 @@ private fun SourceSelector(selectedFilter: SourceType?, onSelectFilter: (SourceT
                     fontFamily = SansFont,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 12.sp,
-                    color = if (active) Color(0xFF141517) else FieldnoteColors.TextSecondary,
+                    color = if (active) FieldnoteColors.OnAccent else FieldnoteColors.TextSecondary,
                     maxLines = 1
                 )
             }

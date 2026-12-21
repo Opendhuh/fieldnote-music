@@ -21,6 +21,32 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+internal fun frameworkRadius(requested: Dp): Dp =
+    if (FieldnoteColors.FrameworkId in setOf("neu", "dark")) requested
+    else minOf(requested, FieldnoteColors.Framework.radius.dp)
+
+private fun Modifier.printSurface(radius: Dp, background: Color, pressed: Boolean): Modifier {
+    val style = FieldnoteColors.FrameworkId
+    val ink = FieldnoteColors.BorderHairline
+    val accent = FieldnoteColors.AccentInk
+    val fillet = frameworkRadius(radius)
+    return drawBehind {
+        val r = CornerRadius(fillet.toPx())
+        val stroke = if (style == "brutal") 2.dp.toPx() else 1.dp.toPx()
+        if (style == "brutal" && !pressed && !FieldnoteColors.ReduceMotion) {
+            drawRect(ink, topLeft = Offset(stroke, stroke), size = size)
+        }
+        drawRoundRect(background, cornerRadius = r)
+        drawRoundRect(if (pressed) accent else ink, cornerRadius = r, style = Stroke(stroke))
+        if (style == "maximal" && size.minDimension > 32.dp.toPx() && !FieldnoteColors.ReduceMotion) {
+            val inset = 3.dp.toPx()
+            drawRoundRect(accent.copy(alpha = .48f), Offset(inset, inset),
+                androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
+                CornerRadius((r.x - inset).coerceAtLeast(0f)), Stroke(.7.dp.toPx()))
+        }
+    }
+}
+
 fun Modifier.neumorphicRaised(
     cornerRadius: Dp = 20.dp,
     elevation: Dp = 6.dp,
@@ -28,7 +54,9 @@ fun Modifier.neumorphicRaised(
     backgroundColor: Color = FieldnoteColors.SurfaceRaised,
     lightShadowColor: Color = FieldnoteColors.NeuHighlight,
     darkShadowColor: Color = FieldnoteColors.ShadowDark
-): Modifier = this.drawBehind {
+): Modifier = if (FieldnoteColors.FrameworkId !in setOf("neu", "dark") || FieldnoteColors.ReduceMotion) {
+    printSurface(cornerRadius, backgroundColor, pressed = false)
+} else this.drawBehind {
     val radiusPx = cornerRadius.toPx()
     val offsetPx = elevation.toPx()
     val blurPx = blurRadius.toPx()
@@ -74,7 +102,9 @@ fun Modifier.neumorphicPressed(
     depth: Dp = 3.dp,
     blurRadius: Dp = 6.dp,
     backgroundColor: Color = FieldnoteColors.SurfaceRecessed
-): Modifier = this.drawWithContent {
+): Modifier = if (FieldnoteColors.FrameworkId !in setOf("neu", "dark") || FieldnoteColors.ReduceMotion) {
+    printSurface(cornerRadius, backgroundColor, pressed = true)
+} else this.drawWithContent {
     val radiusPx = cornerRadius.toPx()
     val depthPx = depth.toPx()
     val blurPx = blurRadius.toPx()
@@ -151,6 +181,7 @@ fun Modifier.dotMatrixBackground(
 
 @Composable
 fun rememberAuroraState(isPlaying: Boolean): Pair<Float, Float> {
+    if (FieldnoteColors.ReduceMotion || FieldnoteColors.FrameworkId !in setOf("future", "night", "dark", "maximal")) return 0f to 0f
     val infinite = rememberInfiniteTransition(label = "aurora")
     val phase by infinite.animateFloat(
         initialValue = 0f,

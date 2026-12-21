@@ -1,6 +1,7 @@
 package com.fieldnote.music.data.source.netease
 
 import com.fieldnote.music.core.crypto.CookieVault
+import com.fieldnote.music.data.source.parseNcmTrack
 import com.fieldnote.music.core.log.FieldnoteLogger
 import com.fieldnote.music.data.source.ncmSessionToken
 import com.fieldnote.music.domain.model.*
@@ -50,29 +51,7 @@ class NcmSourceProvider(
         val songs = json.parseToJsonElement(body).jsonObject["result"]
             ?.jsonObject?.get("songs")?.jsonArray ?: emptyList()
 
-        songs.mapNotNull { el ->
-            val obj = el.jsonObject
-            val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "未知歌曲"
-            val artists = obj["artists"]?.jsonArray?.mapNotNull {
-                it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-            }?.joinToString(" / ").orEmpty().ifBlank { "未知歌手" }
-            val cover = obj["album"]?.jsonObject?.get("picUrl")?.jsonPrimitive?.contentOrNull
-                ?: obj["artists"]?.jsonArray?.firstOrNull()?.jsonObject?.get("img1v1Url")?.jsonPrimitive?.contentOrNull
-                ?: ""
-            val durationMs = obj["duration"]?.jsonPrimitive?.longOrNull ?: 0L
-
-            Track(
-                id = "NCM:$id",
-                source = SourceType.NCM,
-                sourceId = id,
-                title = name,
-                artist = artists,
-                coverUrl = cover.replace("http://", "https://"),
-                durationMs = durationMs,
-                qualityTag = "NCM 320K"
-            )
-        }.also { FieldnoteLogger.i("NCM", "搜索返回 ${it.size} 条") }
+        songs.mapNotNull { (it as? JsonObject)?.let(::parseNcmTrack) }.also { FieldnoteLogger.i("NCM", "搜索返回 ${it.size} 条") }
     }.onFailure { FieldnoteLogger.e("NCM", "搜索异常", it) }
 
     override suspend fun resolveStream(track: Track): Result<StreamInfo> = runCatching {

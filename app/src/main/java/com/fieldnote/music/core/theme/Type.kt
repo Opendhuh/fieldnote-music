@@ -9,6 +9,17 @@ import androidx.compose.ui.unit.sp
 val MonoFont = FontFamily.Monospace
 val SansFont = FontFamily.SansSerif
 
+private val heading: FontFamily get() = when (FieldnoteColors.FrameworkId) {
+    "night", "paper", "maximal" -> FontFamily.Serif
+    "scope", "alloy" -> MonoFont
+    else -> SansFont
+}
+private val weight get() = when (FieldnoteColors.FrameworkId) {
+    "brutal", "construct" -> FontWeight.Black
+    "ice" -> FontWeight.Medium
+    else -> FontWeight.SemiBold
+}
+
 fun fieldnoteTypography(): Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = MonoFont,
@@ -19,14 +30,14 @@ fun fieldnoteTypography(): Typography = Typography(
         color = FieldnoteColors.TextPrimary
     ),
     titleLarge = TextStyle(
-        fontFamily = SansFont,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = heading,
+        fontWeight = weight,
         fontSize = 22.sp,
         color = FieldnoteColors.TextPrimary
     ),
     titleMedium = TextStyle(
-        fontFamily = SansFont,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = heading,
+        fontWeight = weight,
         fontSize = 15.sp,
         color = FieldnoteColors.TextPrimary
     ),

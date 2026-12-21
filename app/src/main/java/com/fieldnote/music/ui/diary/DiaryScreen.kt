@@ -33,6 +33,7 @@ fun DiaryScreen(
     defaultTrackTitle: String?,
     defaultTrackArtist: String?,
     defaultSource: String?,
+    canInsertSlice: Boolean,
     currentPositionMs: Long,
     currentLyricText: String?,
     onBack: () -> Unit,
@@ -60,7 +61,7 @@ fun DiaryScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             NeuButton(onClick = onBack, cornerRadius = 99.dp, modifier = Modifier.size(42.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = FieldnoteColors.Charcoal)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = FieldnoteColors.TextPrimary)
             }
             Text("DIARY · ${dateKey.replace('-', '.')}", style = MaterialTheme.typography.labelMedium)
             NeuButton(
@@ -127,7 +128,7 @@ fun DiaryScreen(
                 value = content,
                 onValueChange = { content = it },
                 textStyle = MaterialTheme.typography.bodyMedium,
-                cursorBrush = SolidColor(FieldnoteColors.Charcoal),
+                cursorBrush = SolidColor(FieldnoteColors.AccentInk),
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 decorationBox = { inner ->
                     if (content.isEmpty()) {
@@ -178,7 +179,14 @@ fun DiaryScreen(
             }
         }
 
-        NeuButton(
+        if (!canInsertSlice) {
+            val hint = when {
+                existing?.lyricTimestampMs != null && existing.linkedTrackId == null -> "原切片缺少曲目标识，无法定位"
+                existing?.linkedTrackId == null && defaultTrackTitle == null -> "开始播放后即可插入切片"
+                else -> "播放日记关联的歌曲后可插入切片"
+            }
+            Text(hint, style = MaterialTheme.typography.labelMedium)
+        } else NeuButton(
             onClick = {
                 lyricMs = currentPositionMs
                 lyricQuote = currentLyricText?.takeIf { it.isNotBlank() }

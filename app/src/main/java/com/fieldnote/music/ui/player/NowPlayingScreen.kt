@@ -1,44 +1,47 @@
 package com.fieldnote.music.ui.player
 
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.fieldnote.music.core.prefs.AppearanceConfig
-import com.fieldnote.music.core.prefs.CoverStyle
-import com.fieldnote.music.core.theme.*
-import com.fieldnote.music.core.ui.NeuButton
-import com.fieldnote.music.core.ui.NeuCard
+import com.fieldnote.music.core.theme.FieldnoteColors as Colors
+import com.fieldnote.music.core.theme.lyricPatternBackground
 import com.fieldnote.music.core.ui.WaveformBar
 import com.fieldnote.music.core.ui.formatMillis
-import com.fieldnote.music.domain.model.LoopMode
+import com.fieldnote.music.domain.model.Track
 import com.fieldnote.music.player.PlaybackUiState
+import kotlinx.coroutines.delay
 
 @Composable
 fun NowPlayingScreen(
@@ -52,601 +55,262 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onFastForward15s: () -> Unit,
-    onOpenDeskMode: () -> Unit = {}
+    onOpenDeskMode: () -> Unit,
+    favoriteTrackIds: Set<String>,
+    onToggleFavorite: (Track) -> Unit,
+    onOpenArtist: (Track) -> Unit,
+    initialLyrics: Boolean = false
 ) {
     val track = state.currentTrack ?: return
-    val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
-    val (auroraPhase, auroraAlpha) = rememberAuroraState(state.isPlaying)
-    var showLyrics by remember { mutableStateOf(false) }
-
-    // 旋转黑胶 / 磁带卷轴角度（播放时匀速慢转，暂停时保持当前角度）
-    var vinylAngle by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(state.isPlaying, appearance.coverStyle) {
-        if ((appearance.coverStyle == CoverStyle.VINYL_RECORD || appearance.coverStyle == CoverStyle.CASSETTE_DECK || appearance.coverStyle == CoverStyle.TRANSPARENT_CD) && state.isPlaying) {
-            while (true) {
-                vinylAngle = (vinylAngle + if (appearance.coverStyle == CoverStyle.CASSETTE_DECK) 1.35f else 0.45f) % 360f
-                kotlinx.coroutines.delay(16L)
-            }
-        }
-    }
-
-    val activeLyricIndex = remember(state.lyrics, state.positionMs) {
+    var lyrics by rememberSaveable { mutableStateOf(initialLyrics) }
+    var direction by remember { mutableIntStateOf(1) }
+    val toggle = { lyrics = !lyrics }
+    val active = remember(state.lyrics, state.positionMs) {
         state.lyrics.indexOfLast { it.timeMs <= state.positionMs + 300L }
     }
-    val listState = rememberLazyListState()
-    LaunchedEffect(activeLyricIndex, showLyrics) {
-        if (showLyrics && activeLyricIndex >= 0) {
-            listState.animateScrollToItem((activeLyricIndex - 2).coerceAtLeast(0))
-        }
-    }
+    var scrubbing by remember(track.id) { mutableStateOf<Float?>(null) }
+    val progress = scrubbing ?: if (state.durationMs > 0)
+        (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+    val canvas = Colors.OriginalCanvasBase.copy(alpha = if (Colors.hasCustomBg) .68f else 1f)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(FieldnoteColors.CanvasBase)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().background(canvas).systemBarsPadding().displayCutoutPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            NeuButton(onClick = onBack, cornerRadius = 99.dp, modifier = Modifier.size(42.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = FieldnoteColors.TextPrimary)
-            }
-            Text(
-                text = "NOW PLAYING · ${track.source.tag} AUDIO",
-                style = MaterialTheme.typography.labelSmall,
-                color = FieldnoteColors.TextPrimary
-            )
+        val wide = maxWidth >= 615.dp && maxWidth > maxHeight
+        val compact = maxWidth < 355.dp || maxHeight < 660.dp
+        val w = if (wide) minOf(maxWidth * .46f, 490.dp) else minOf(maxWidth, 526.dp)
+        val h = maxHeight
+        val edge = if (compact) 12.dp else 18.dp
+        val side = minOf(w - edge * 2, (h - if (wide) 70.dp else 410.dp).coerceAtLeast(208.dp)).coerceAtLeast(1.dp)
+        val art: @Composable () -> Unit = {
+            PlayerHeader(track, state.isPlaying, onBack, onOpenQueue)
             Box(
-                modifier = Modifier
-                    .neumorphicPressed(cornerRadius = 99.dp, depth = 2.dp)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                Modifier.size(side).clipToBounds().clickable(
+                    role = Role.Button, onClickLabel = if (lyrics) "看封面" else "看歌词", onClick = toggle
+                )
             ) {
-                Text(track.qualityTag, style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
-            }
-        }
-
-        // 封面 / 实时滚动歌词切换卡（支持硬件改装台自定义边框、封面与底纹）
-        NeuCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 24.dp,
-            contentPadding = PaddingValues(18.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .playerViewportFrame(
-                        style = appearance.frameStyle,
-                        cornerRadius = 18.dp,
-                        glowPhase = auroraPhase
-                    )
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { showLyrics = !showLyrics }
-                    .padding(11.dp)
-            ) {
-                if (!showLyrics) {
-                    if (appearance.coverStyle == CoverStyle.VINYL_RECORD) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(FieldnoteColors.SurfaceRecessed),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize(0.88f)
-                                    .rotate(vinylAngle),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val r = size.minDimension / 2f
-                                    drawCircle(color = Color(0xFF141518), radius = r)
-                                    // 黑胶同心细纹
-                                    for (i in 1..6) {
-                                        drawCircle(
-                                            color = Color.White.copy(alpha = 0.055f),
-                                            radius = r * (0.58f + i * 0.062f),
-                                            style = Stroke(width = 1.dp.toPx())
-                                        )
-                                    }
-                                    drawCircle(
-                                        color = FieldnoteColors.AccentLime.copy(alpha = 0.35f),
-                                        radius = r * 0.96f,
-                                        style = Stroke(width = 1.2.dp.toPx())
-                                    )
-                                }
-                                AsyncImage(
-                                    model = track.coverUrl,
-                                    contentDescription = track.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize(0.56f)
-                                        .clip(CircleShape)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(FieldnoteColors.SurfaceRaised)
-                                )
-                            }
-                        }
-                    } else if (appearance.coverStyle == CoverStyle.CASSETTE_DECK) {
-                        CassetteDeckViewport(
-                            title = track.title,
-                            subtitle = "${track.source.tag} AUDIO · C-90",
-                            progress = progress,
-                            reelAngle = vinylAngle,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else if (appearance.coverStyle == CoverStyle.TRANSPARENT_CD) {
-                        TransparentCdViewport(
-                            coverUrl = track.coverUrl,
-                            title = track.title,
-                            discAngle = vinylAngle,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else if (appearance.coverStyle == CoverStyle.FIELD_POLAROID) {
-                        FieldPolaroidViewport(
-                            coverUrl = track.coverUrl,
-                            title = track.title,
-                            metaTag = "${track.source.tag} · ${track.sourceId}",
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        AsyncImage(
-                            model = track.coverUrl,
-                            contentDescription = track.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-                    }
-                    // 微提示：点封面看词（相纸模式自动移至照片右上角，绝不遮挡底部 FIELDNOTE 铭牌）
-                    val isPolaroid = appearance.coverStyle == CoverStyle.FIELD_POLAROID
-                    Box(
-                        modifier = Modifier
-                            .align(if (isPolaroid) Alignment.TopEnd else Alignment.BottomEnd)
-                            .padding(if (isPolaroid) 16.dp else 8.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(FieldnoteColors.Charcoal.copy(alpha = 0.78f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (state.lyrics.isNotEmpty()) "词 · 点击切换" else "词",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FieldnoteColors.ShadowLight
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(FieldnoteColors.SurfaceRaised)
-                            .lyricPatternBackground(appearance.lyricBgStyle)
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        if (state.lyrics.isEmpty()) {
-                            Text(
-                                text = "暂无同步歌词\n（点击此处返回封面）",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = FieldnoteColors.TextTertiary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.align(Alignment.Center)
-                            )
-                        } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(vertical = 36.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                itemsIndexed(state.lyrics) { idx, line ->
-                                    val isCurrent = idx == activeLyricIndex
-                                    Text(
-                                        text = line.text,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = if (isCurrent) 16.sp else 13.sp,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                                        ),
-                                        color = if (isCurrent) FieldnoteColors.TextPrimary else FieldnoteColors.TextTertiary,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { onSeekTo(line.timeMs) }
-                                            .padding(vertical = 3.dp, horizontal = 6.dp)
-                                    )
-                                }
-                            }
-                        }
+                Crossfade(lyrics, animationSpec = tween(if (Colors.ReduceMotion) 0 else 200), label = "lyrics") { show ->
+                    when {
+                        show -> Lyrics(state, active, appearance, onSeekTo)
+                        else -> MovingArtwork(track, appearance, state.isPlaying, progress, state.currentIndex, direction)
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (!showLyrics && activeLyricIndex >= 0) {
-                    state.lyrics[activeLyricIndex].text
-                } else {
-                    "${track.artist} · ${track.sourceId}"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
-
-        Column(modifier = Modifier.fillMaxWidth()) {
-            WaveformBar(
-                progress = progress,
-                seedKey = track.id,
-                isPlaying = state.isPlaying,
-                progressStyle = appearance.progressStyle,
-                onSeekFraction = { frac -> onSeekTo((state.durationMs * frac).toLong()) }
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(formatMillis(state.positionMs), style = MaterialTheme.typography.labelMedium)
-                Text(formatMillis(state.durationMs), style = MaterialTheme.typography.labelMedium)
-            }
+        val controls: @Composable () -> Unit = {
+            SongInfo(track, track.id in favoriteTrackIds, state.lyrics.getOrNull(active)?.text,
+                lyrics, compact, { onOpenArtist(track) }, { onToggleFavorite(track) }, toggle)
+            PlayerTime(state, track, progress, appearance, onSeekTo, scrubbing != null) { scrubbing = it }
+            TransportKeys(state, onTogglePlayPause,
+                onPrevious = { direction = -1; onPrevious() },
+                onNext = { direction = 1; onNext() },
+                onCycleLoop, onOpenQueue)
+            ShortcutKeys(lyrics, state.queue.size, compact, toggle, onOpenDeskMode, onFastForward15s, onOpenQueue)
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NeuButton(onClick = onCycleLoop, cornerRadius = 99.dp, modifier = Modifier.size(44.dp)) {
-                val icon = when (state.loopMode) {
-                    LoopMode.SINGLE -> Icons.Rounded.RepeatOne
-                    LoopMode.SHUFFLE -> Icons.Rounded.Shuffle
-                    LoopMode.LIST -> Icons.Rounded.Repeat
-                }
-                Icon(icon, contentDescription = state.loopMode.label, tint = FieldnoteColors.TextPrimary, modifier = Modifier.size(20.dp))
+        val layout = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).heightIn(min = h)
+            .padding(horizontal = edge, vertical = 6.dp)
+        if (wide) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
+                Column(Modifier.width(w).then(layout), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) { art() }
+                Column(Modifier.widthIn(max = 520.dp).weight(1f).fillMaxHeight()
+                    .verticalScroll(rememberScrollState()).heightIn(min = h)
+                    .padding(horizontal = edge, vertical = 12.dp),
+                    verticalArrangement = Arrangement.SpaceEvenly) { controls() }
             }
-            NeuButton(onClick = onPrevious, cornerRadius = 99.dp, modifier = Modifier.size(54.dp)) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = FieldnoteColors.TextPrimary, modifier = Modifier.size(26.dp))
-            }
-            NeuButton(
-                onClick = onTogglePlayPause,
-                isCharcoal = true,
-                cornerRadius = 99.dp,
-                modifier = Modifier
-                    .size(72.dp)
-                    .auroraRingGlow(phase = auroraPhase, alpha = auroraAlpha)
-            ) {
-                Icon(
-                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "播放/暂停",
-                    tint = FieldnoteColors.ShadowLight,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
-            NeuButton(onClick = onNext, cornerRadius = 99.dp, modifier = Modifier.size(54.dp)) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = FieldnoteColors.TextPrimary, modifier = Modifier.size(26.dp))
-            }
-            NeuButton(onClick = onOpenQueue, cornerRadius = 99.dp, modifier = Modifier.size(44.dp)) {
-                Icon(Icons.Rounded.QueueMusic, contentDescription = "目录", tint = FieldnoteColors.TextPrimary, modifier = Modifier.size(20.dp))
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            NeuButton(onClick = { showLyrics = !showLyrics }, isCharcoal = showLyrics, cornerRadius = 99.dp, modifier = Modifier.weight(1f).height(38.dp)) {
-                Text(
-                    if (showLyrics) "看封面" else "歌词",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (showLyrics) FieldnoteColors.ShadowLight else FieldnoteColors.TextPrimary
-                )
-            }
-            NeuButton(onClick = onOpenDeskMode, cornerRadius = 99.dp, modifier = Modifier.weight(1f).height(38.dp)) {
-                Text("桌搭模式", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
-            }
-            NeuButton(onClick = onFastForward15s, cornerRadius = 99.dp, modifier = Modifier.weight(1f).height(38.dp)) {
-                Text("+15s", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
-            }
-            NeuButton(onClick = onOpenQueue, cornerRadius = 99.dp, modifier = Modifier.weight(1.1f).height(38.dp)) {
-                Text("目录 (${state.queue.size})", style = MaterialTheme.typography.labelSmall, color = FieldnoteColors.TextPrimary)
-            }
-        }
-    }
-}
-
-
-@Composable
-fun CassetteDeckViewport(
-    title: String,
-    subtitle: String,
-    progress: Float,
-    reelAngle: Float,
-    modifier: Modifier = Modifier
-) {
-    val accent = FieldnoteColors.AccentLime
-    val isDark = FieldnoteColors.IsDark
-    val shellBg = if (isDark) Color(0xFF1A1C20) else Color(0xFF2B2E33)
-    val labelBg = if (isDark) Color(0xFF282B30) else Color(0xFFF3EFE6)
-    val labelText = if (isDark) Color(0xFFF0EDE8) else Color(0xFF1E1D1B)
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(shellBg)
-            .padding(14.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // 顶部磁带贴纸标签区
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(labelBg)
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "SIDE A · $subtitle",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent
-                    )
-                    Text(
-                        text = "TYPE II · CrO2",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = labelText.copy(alpha = 0.55f)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = labelText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // 中央透明磁带舱 + 双齿轮卷轴
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 12.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF101215)),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    val cy = size.height / 2f
-                    val leftX = size.width * 0.27f
-                    val rightX = size.width * 0.73f
-                    val maxTapeR = (size.minDimension * 0.44f)
-                    val hubR = maxTapeR * 0.42f
-
-                    // 随播放进度变化的左右磁带卷厚度
-                    val p = progress.coerceIn(0f, 1f)
-                    val leftTapeR = hubR + (maxTapeR - hubR) * (1f - p * 0.72f)
-                    val rightTapeR = hubR + (maxTapeR - hubR) * (0.28f + p * 0.72f)
-
-                    // 磁带暗褐卷盘
-                    drawCircle(color = Color(0xFF2A2420), radius = leftTapeR, center = androidx.compose.ui.geometry.Offset(leftX, cy))
-                    drawCircle(color = Color(0xFF2A2420), radius = rightTapeR, center = androidx.compose.ui.geometry.Offset(rightX, cy))
-
-                    // 透明观测窗中心连线
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.08f),
-                        start = androidx.compose.ui.geometry.Offset(leftX, cy),
-                        end = androidx.compose.ui.geometry.Offset(rightX, cy),
-                        strokeWidth = 2.dp.toPx()
-                    )
-
-                    // 绘制双旋转齿轮轴
-                    listOf(leftX, rightX).forEach { cx ->
-                        drawCircle(
-                            color = Color(0xFFE6E8EC),
-                            radius = hubR,
-                            center = androidx.compose.ui.geometry.Offset(cx, cy),
-                            style = Stroke(width = 2.dp.toPx())
-                        )
-                        drawCircle(
-                            color = Color(0xFF181A1E),
-                            radius = hubR * 0.78f,
-                            center = androidx.compose.ui.geometry.Offset(cx, cy)
-                        )
-                        // 6 颗齿轮棘齿随 reelAngle 旋转
-                        for (i in 0 until 6) {
-                            val rad = Math.toRadians((reelAngle + i * 60f).toDouble())
-                            val x1 = cx + (kotlin.math.cos(rad) * hubR * 0.32f).toFloat()
-                            val y1 = cy + (kotlin.math.sin(rad) * hubR * 0.32f).toFloat()
-                            val x2 = cx + (kotlin.math.cos(rad) * hubR * 0.78f).toFloat()
-                            val y2 = cy + (kotlin.math.sin(rad) * hubR * 0.78f).toFloat()
-                            drawLine(
-                                color = if (i == 0) accent else Color.White.copy(alpha = 0.75f),
-                                start = androidx.compose.ui.geometry.Offset(x1, y1),
-                                end = androidx.compose.ui.geometry.Offset(x2, y2),
-                                strokeWidth = 2.2.dp.toPx()
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 底部磁头梯形机械槽
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
-                Text("FIELDNOTE DECK · HI-BIAS", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.45f))
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(accent.copy(alpha = 0.85f)))
-            }
-        }
-    }
-}
-
-
-@Composable
-fun TransparentCdViewport(
-    coverUrl: String,
-    title: String,
-    discAngle: Float,
-    modifier: Modifier = Modifier
-) {
-    val accent = FieldnoteColors.AccentLime
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(FieldnoteColors.SurfaceRecessed),
-        contentAlignment = Alignment.Center
-    ) {
-        // 透明 CD 机舱底盘标记
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = size.minDimension * 0.46f
-            drawCircle(
-                color = FieldnoteColors.TextTertiary.copy(alpha = 0.14f),
-                radius = r,
-                style = Stroke(width = 1.dp.toPx())
-            )
-            // 激光读取头导轨
-            drawLine(
-                color = FieldnoteColors.TextTertiary.copy(alpha = 0.18f),
-                start = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.5f),
-                end = androidx.compose.ui.geometry.Offset(size.width * 0.86f, size.height * 0.86f),
-                strokeWidth = 3.dp.toPx()
-            )
-        }
-
-        // 旋转光盘主体
-        Box(
-            modifier = Modifier
-                .fillMaxSize(0.86f)
-                .rotate(discAngle),
-            contentAlignment = Alignment.Center
-        ) {
-            AsyncImage(
-                model = coverUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-            )
-            // 激光彩虹折射光膜 + 透明塑料内圈
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val r = size.minDimension / 2f
-                drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.sweepGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0x3838E8D5),
-                            Color(0x33FFFFFF),
-                            Color(0x339D7BFF),
-                            Color.Transparent,
-                            Color(0x2E38E8D5),
-                            Color(0x2CFFFFFF),
-                            Color.Transparent
-                        )
-                    ),
-                    radius = r
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.55f),
-                    radius = r - 1.dp.toPx(),
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
-                // 半透明亚克力内圈
-                drawCircle(color = Color(0x88E8EEF2), radius = r * 0.28f)
-                drawCircle(color = Color.White.copy(alpha = 0.6f), radius = r * 0.28f, style = Stroke(width = 1.dp.toPx()))
-                // 中心主轴孔
-                drawCircle(color = FieldnoteColors.SurfaceRaised, radius = r * 0.13f)
-                drawCircle(color = accent.copy(alpha = 0.85f), radius = r * 0.13f, style = Stroke(width = 1.4.dp.toPx()))
+        } else {
+            Column(Modifier.width(w).then(layout), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween) {
+                art()
+                controls()
             }
         }
     }
 }
 
 @Composable
-fun FieldPolaroidViewport(
-    coverUrl: String,
-    title: String,
-    metaTag: String,
-    modifier: Modifier = Modifier
+private fun MovingArtwork(
+    track: Track, appearance: AppearanceConfig, playing: Boolean,
+    progress: Float, index: Int, direction: Int
 ) {
-    val paperBg = if (FieldnoteColors.IsDark) Color(0xFF282D34) else Color(0xFFFBFBF8)
-    val inkColor = if (FieldnoteColors.IsDark) Color(0xFFD5DCE4) else Color(0xFF3E454E)
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(paperBg)
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        AsyncImage(
-            model = coverUrl,
-            contentDescription = title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(6.dp))
+    val id = appearance.framework.id
+    val reduce = Colors.ReduceMotion
+    val ms = when {
+        reduce -> 0
+        id == "brutal" -> 105
+        id == "scope" || id == "alloy" -> 255
+        id == "neu" -> 280
+        id == "graphite" -> 300
+        else -> 360
+    }
+    AnimatedContent(targetState = track, contentKey = { it.id }, label = "record",
+        transitionSpec = {
+            val entry = when (id) {
+                "construct" -> slideIn(tween(ms)) { IntOffset(direction * it.width * 2 / 3, -direction * it.height / 4) }
+                "alloy", "scope" -> slideInVertically(tween(ms)) { -it / 5 }
+                "dark", "ice", "future" -> scaleIn(tween(ms), initialScale = .79f)
+                "paper" -> slideIn(tween(ms)) { IntOffset(direction * it.width / 4, it.height / 14) }
+                "brutal" -> slideIn(tween(ms, easing = Easing { (it * 3).toInt() / 3f })) { IntOffset(-16, -16) }
+                "graphite" -> EnterTransition.None
+                else -> scaleIn(tween(ms), initialScale = .93f) + slideInVertically(tween(ms)) { it / 18 }
+            }
+            val exit = when (id) {
+                "construct" -> slideOut(tween(ms)) { IntOffset(-direction * it.width, direction * it.height / 3) }
+                "alloy", "scope" -> slideOutVertically(tween(ms)) { it / 4 }
+                "dark", "ice", "future" -> scaleOut(tween(ms), targetScale = 1.12f)
+                else -> ExitTransition.None
+            }
+            (entry + fadeIn(tween(if (id == "graphite") 0 else ms))) togetherWith
+                (exit + fadeOut(tween(ms * 3 / 4)))
+        }) { item ->
+        val entrance = remember(item.id) { Animatable(if (reduce) 1f else 0f) }
+        LaunchedEffect(item.id, ms) { entrance.animateTo(1f, tween(ms)) }
+        val stage = when (id) {
+            "graphite" -> Modifier.drawWithContent {
+                val hidden = size.width * (1f - entrance.value)
+                clipRect(left = if (direction > 0) hidden else 0f,
+                    right = if (direction > 0) size.width else size.width - hidden) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+            "paper", "dark", "ice", "future" -> Modifier.graphicsLayer {
+                rotationZ = (1f - entrance.value) * direction * if (id == "paper") 12f else 26f
+            }
+            else -> Modifier
+        }
+        PlayerArtwork(item, appearance, playing, progress, index + 1, Modifier.fillMaxSize().then(stage))
+    }
+}
+
+@Composable
+private fun Lyrics(state: PlaybackUiState, active: Int, appearance: AppearanceConfig, seek: (Long) -> Unit) {
+    val scroll = rememberLazyListState()
+    val reduced = Colors.ReduceMotion
+    LaunchedEffect(active, state.currentTrack?.id, reduced) {
+        val target = (active - 2).coerceAtLeast(0)
+        if (reduced || active < 1) scroll.scrollToItem(target) else scroll.animateScrollToItem(target)
+    }
+    Box(Modifier.fillMaxSize().playingFrame(appearance, state.isPlaying)
+        .clip(RoundedCornerShape(appearance.framework.radius.dp))
+        .background(Colors.SurfaceRaised).lyricPatternBackground(appearance.lyricBgStyle),
+        contentAlignment = Alignment.Center) {
+        if (state.lyrics.isEmpty()) {
+            Text("暂无同步歌词\n轻触返回封面", textAlign = TextAlign.Center, color = Colors.TextSecondary)
+        } else {
+            LazyColumn(state = scroll, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 16.dp)) {
+                itemsIndexed(state.lyrics) { i, line ->
+                    val current = i == active
+                    val tint by animateColorAsState(if (current) Colors.AccentInk else Colors.TextSecondary,
+                        tween(if (reduced) 0 else 180), label = "lyric ink")
+                    Text(line.text, color = tint, textAlign = TextAlign.Center,
+                        fontSize = if (current) 19.sp else 15.sp, lineHeight = 24.sp,
+                        fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable(onClickLabel = "跳转到这句") { seek(line.timeMs) }
+                            .padding(vertical = 12.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongInfo(
+    track: Track, favorite: Boolean, line: String?, lyrics: Boolean, compact: Boolean,
+    artist: () -> Unit, like: () -> Unit, toggle: () -> Unit
+) {
+    val id = Colors.FrameworkId
+    val accent = Colors.AccentInk
+    val centered = id == "dark" || id == "neu"
+    val bold = id == "brutal" || id == "construct"
+    val title = if (compact) 24 else if (bold) 34 else 29
+    val edge = if (id == "construct") Modifier.drawBehind {
+        drawRect(Colors.AccentLime, size = size.copy(width = 10.dp.toPx()))
+    }.padding(start = 20.dp) else Modifier
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).then(edge)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (centered) Spacer(Modifier.width(48.dp))
+            Column(Modifier.weight(1f),
+                horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
+                AnimatedContent(track.title, label = "title", transitionSpec = {
+                    val ms = if (Colors.ReduceMotion) 0 else 185
+                    (slideInHorizontally(tween(ms)) { it / 10 } + fadeIn(tween(ms))) togetherWith fadeOut(tween(ms))
+                }) { name ->
+                    Text(name, style = MaterialTheme.typography.titleLarge,
+                        fontSize = title.sp, lineHeight = (title + 7).sp,
+                        fontWeight = if (bold) FontWeight.Black else FontWeight.ExtraBold,
+                        color = if (id == "maximal") accent else Colors.TextPrimary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(Modifier.heightIn(min = 44.dp).clickable(
+                    role = Role.Button, onClickLabel = "打开歌手详情", onClick = artist),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(track.artist.ifBlank { "查找歌手" }, modifier = Modifier.weight(1f, fill = false),
+                        fontSize = 16.sp, color = Colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Rounded.ChevronRight, null, Modifier.size(21.dp), tint = Colors.TextSecondary)
+                }
+            }
+            FavoriteKey(track.id, favorite, like)
+        }
+        val background = when (id) {
+            "brutal" -> Modifier.background(Colors.TextPrimary)
+            "scope", "maximal" -> Modifier.background(Colors.SurfaceRaised).border(1.dp, Colors.BorderHairline)
+            "paper", "construct" -> Modifier.drawBehind {
+                drawLine(Colors.BorderHairline, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
+            }
+            else -> Modifier
+        }
+        val ink = if (id == "brutal") Colors.OriginalCanvasBase else Colors.TextPrimary
+        val text = if (!lyrics && !line.isNullOrBlank()) line else "${track.source.tag}   /   ${track.qualityTag}   ·   ${track.sourceId}"
+        Row(Modifier.fillMaxWidth().then(background).heightIn(min = 40.dp)
+            .clickable(role = Role.Button, onClickLabel = if (lyrics) "看封面" else "看歌词", onClick = toggle)
+            .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            if (id == "maximal") Text("✦  ", color = accent)
+            else Box(Modifier.size(14.dp, 2.dp).background(if (id == "brutal") ink else accent))
+            Spacer(Modifier.width(8.dp))
+            Crossfade(text, Modifier.weight(1f, fill = false),
+                animationSpec = tween(if (Colors.ReduceMotion) 0 else 165), label = "lyric line") {
+                Text(it, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (id == "maximal") Text("  ✦", color = accent)
+        }
+    }
+}
+
+@Composable
+private fun PlayerTime(
+    state: PlaybackUiState, track: Track, progress: Float, appearance: AppearanceConfig,
+    seek: (Long) -> Unit, scrubbing: Boolean, previewPosition: (Float?) -> Unit
+) {
+    var preview by remember(track.id) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(preview) {
+        if (preview != null) {
+            delay(650)
+            preview = null
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        WaveformBar(
+            progress = progress, seedKey = track.id, isPlaying = state.isPlaying,
+            progressStyle = appearance.progressStyle, followProgress = appearance.followProgress,
+            onScrubFraction = previewPosition,
+            onSeekFraction = { fraction ->
+                if (state.durationMs > 0) {
+                    val ms = (state.durationMs * fraction).toLong()
+                    preview = ms
+                    seek(ms)
+                }
+            }
         )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = metaTag,
-                style = MaterialTheme.typography.labelSmall,
-                color = inkColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "FIELDNOTE",
-                style = MaterialTheme.typography.labelSmall,
-                color = FieldnoteColors.AccentLime
-            )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            val elapsed = if (scrubbing) (state.durationMs * progress).toLong() else preview ?: state.positionMs
+            Text(formatMillis(elapsed), fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                color = if (!scrubbing && preview == null) Colors.TextSecondary else Colors.AccentInk)
+            Text(formatMillis(state.durationMs), fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp, color = Colors.TextSecondary)
         }
     }
 }

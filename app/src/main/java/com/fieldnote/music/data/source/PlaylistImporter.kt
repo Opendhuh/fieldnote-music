@@ -103,26 +103,7 @@ class PlaylistImporter(
             val medias = data["medias"]?.jsonArray ?: break
             if (medias.isEmpty()) break
 
-            medias.forEach { el ->
-                val obj = el.jsonObject
-                val bvid = obj["bvid"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                val name = obj["title"]?.jsonPrimitive?.contentOrNull ?: "未知视频"
-                val artist = obj["upper"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull ?: "UP主"
-                val cover = obj["cover"]?.jsonPrimitive?.contentOrNull.orEmpty().replace("http://", "https://")
-                val durationMs = (obj["duration"]?.jsonPrimitive?.longOrNull ?: 0L) * 1000L
-                allTracks.add(
-                    Track(
-                        id = "BILI:$bvid",
-                        source = SourceType.BILI,
-                        sourceId = bvid,
-                        title = name,
-                        artist = artist,
-                        coverUrl = cover,
-                        durationMs = durationMs,
-                        qualityTag = "192K DASH"
-                    )
-                )
-            }
+            medias.mapNotNullTo(allTracks) { (it as? JsonObject)?.biliTrack() }
             val hasMore = data["has_more"]?.jsonPrimitive?.booleanOrNull ?: false
             if (!hasMore) break
         }
@@ -242,35 +223,7 @@ class PlaylistImporter(
             ?.takeIf { it.isNotBlank() } ?: "QQ音乐歌单 $disstid"
         val songList = cd["songlist"]?.jsonArray ?: emptyList()
 
-        val tracks = songList.mapNotNull { el ->
-            val obj = el.jsonObject
-            val mid = obj["songmid"]?.jsonPrimitive?.contentOrNull
-                ?: obj["mid"]?.jsonPrimitive?.contentOrNull
-                ?: return@mapNotNull null
-            val name = obj["songname"]?.jsonPrimitive?.contentOrNull
-                ?: obj["name"]?.jsonPrimitive?.contentOrNull
-                ?: "未知歌曲"
-            val artists = obj["singer"]?.jsonArray?.mapNotNull {
-                it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-            }?.joinToString(" / ").orEmpty().ifBlank { "未知歌手" }
-            val albumMid = obj["albummid"]?.jsonPrimitive?.contentOrNull
-                ?: obj["album"]?.jsonObject?.get("mid")?.jsonPrimitive?.contentOrNull
-                ?: ""
-            val cover = if (albumMid.isNotBlank()) {
-                "https://y.gtimg.cn/music/photo_new/T002R300x300M000${albumMid}.jpg"
-            } else ""
-            val durationMs = (obj["interval"]?.jsonPrimitive?.longOrNull ?: 0L) * 1000L
-            Track(
-                id = "QQ:$mid",
-                source = SourceType.QQ,
-                sourceId = mid,
-                title = name,
-                artist = artists,
-                coverUrl = cover,
-                durationMs = durationMs,
-                qualityTag = "QQ 320K"
-            )
-        }
+        val tracks = songList.mapNotNull { (it as? JsonObject)?.qqTrack("QQ 320K") }
         FieldnoteLogger.i("IMPORT", "QQ 音乐歌单导入成功: $title (${tracks.size} 首)")
         ImportedPlaylist(name = title, subtitle = "QQ LIST · $disstid", tracks = tracks)
     }.onFailure { FieldnoteLogger.e("IMPORT", "QQ 音乐歌单导入失败", it) }
@@ -279,7 +232,7 @@ class PlaylistImporter(
 /** 普通歌单、日推和心动使用相同的曲目 ID 与元数据映射。 */
 internal fun parseNcmTrack(obj: JsonObject): Track? {
     val id = obj.ncmId("id") ?: return null
-    val artists = (obj["ar"] as? JsonArray) ?: (obj["artists"] as? JsonArray)
+    val artists = obj.credits(SourceType.NCM)
     val album = (obj["al"] as? JsonObject) ?: (obj["album"] as? JsonObject)
     val duration = (obj["dt"] as? JsonPrimitive)?.longOrNull
         ?: (obj["duration"] as? JsonPrimitive)?.longOrNull ?: 0L
@@ -288,11 +241,10 @@ internal fun parseNcmTrack(obj: JsonObject): Track? {
         source = SourceType.NCM,
         sourceId = id,
         title = (obj["name"] as? JsonPrimitive)?.contentOrNull ?: "未知歌曲",
-        artist = artists.orEmpty().mapNotNull { artist ->
-            ((artist as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
-        }.joinToString(" / ").ifBlank { "未知歌手" },
+        artist = artists.joinToString(" / ") { it.name }.ifBlank { "未知歌手" },
+        artistCredits = artists,
         coverUrl = (album?.get("picUrl") as? JsonPrimitive)?.contentOrNull.orEmpty()
-            .replace("http://", "https://"),
+            .replace("http://", "https://").ifBlank { artists.firstOrNull()?.avatarUrl.orEmpty() },
         durationMs = duration,
         qualityTag = "NCM 320K"
     )

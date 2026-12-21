@@ -9,6 +9,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -59,7 +65,9 @@ fun WaveformBar(
     modifier: Modifier = Modifier,
     barCount: Int = 52,
     progressStyle: ProgressStyle = ProgressStyle.WAVEFORM,
-    transparentBg: Boolean = false
+    transparentBg: Boolean = false,
+    followProgress: Boolean = false,
+    onScrubFraction: (Float?) -> Unit = {}
 ) {
     val amplitudes = remember(seedKey, barCount) {
         val hash = seedKey.hashCode()
@@ -69,14 +77,30 @@ fun WaveformBar(
         }
     }
 
-    val smoothProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 120, easing = LinearEasing),
+    val reduce = FieldnoteColors.ReduceMotion
+    val moving = isPlaying && !reduce
+    val framework = FieldnoteColors.FrameworkId
+    val seek by rememberUpdatedState(onSeekFraction)
+    var preview by remember(seedKey) { mutableStateOf<Float?>(null) }
+    val gesture = remember(seedKey) { SeekGesture() }
+    val onPreview by rememberUpdatedState(onScrubFraction)
+    val drag: (Float?) -> Unit = { fraction ->
+        preview = fraction
+        onPreview(fraction)
+    }
+    val smoothProgress by key(seedKey) { animateFloatAsState(
+        targetValue = (preview ?: progress).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = if (reduce || preview != null) 0 else 120, easing = LinearEasing),
         label = "waveProgress"
-    )
+    ) }
 
-    val infinite = rememberInfiniteTransition(label = "wavePulse")
-    val pulsePhase by infinite.animateFloat(
+    val usePulse = if (followProgress) {
+        when (framework) {
+            "alloy", "paper", "ice", "scope", "neu", "brutal" -> false
+            else -> true
+        }
+    } else progressStyle != ProgressStyle.CALIPER && progressStyle != ProgressStyle.OSCILLOSCOPE
+    val pulsePhase by if (moving && usePulse) rememberInfiniteTransition(label = "wavePulse").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -84,22 +108,30 @@ fun WaveformBar(
             repeatMode = RepeatMode.Restart
         ),
         label = "pulsePhase"
-    )
+    ) else remember { mutableFloatStateOf(0f) }
 
     // 科幻星尘微粒池（AURORA_LIQUID）+ 示波器瞬态脉冲池（OSCILLOSCOPE）
     val particles = remember(seedKey) { mutableStateListOf<MicroParticle>() }
     val oscPulses = remember(seedKey) { mutableStateListOf<OscPulse>() }
     var oscImpactGlow by remember { mutableFloatStateOf(0f) }
     var frameTick by remember { mutableLongStateOf(0L) }
-    val currentProgressState by rememberUpdatedState(smoothProgress)
     val view = LocalView.current
     var lastHapticTick by remember { mutableIntStateOf(-1) }
-    val accentColor = FieldnoteColors.AccentLime
+    val darkStage = transparentBg || (!followProgress && progressStyle == ProgressStyle.AURORA_LIQUID)
+    val base = if (darkStage) FieldnoteColors.AccentLime else FieldnoteColors.AccentInk
+    val accentColor = when {
+        followProgress && framework == "brutal" && !darkStage && !FieldnoteColors.IsDark &&
+            Color(FieldnoteColors.Framework.accent.hex) == FieldnoteColors.AccentLime -> Color(0xffdfff37)
+        darkStage && base.luminance() < .23f -> lerp(base, Color.White, .48f)
+        else -> base
+    }
+    val ink = if (darkStage) Color.White else FieldnoteColors.TextPrimary
+    val idle = ink.copy(alpha = if (darkStage) .47f else .33f)
     val glowSec = FieldnoteColors.GlowSecondary
     val glowTer = FieldnoteColors.GlowTertiary
 
-    LaunchedEffect(progressStyle, isPlaying, seedKey) {
-        if (progressStyle != ProgressStyle.AURORA_LIQUID) {
+    LaunchedEffect(progressStyle, followProgress, moving, seedKey, accentColor) {
+        if (followProgress || !moving || progressStyle != ProgressStyle.AURORA_LIQUID) {
             particles.clear()
             return@LaunchedEffect
         }
@@ -111,8 +143,8 @@ fun WaveformBar(
             Color(0xFFE8FF9C)
         )
         while (true) {
-            val p = currentProgressState
-            if (isPlaying && p > 0.015f) {
+            val p = preview ?: smoothProgress
+            if (p > 0.015f) {
                 // 越接近曲尾，起始竖线析出的星尘微粒越密集（10 -> 72 颗超细微粒）
                 val targetCount = (10 + (p.toDouble().pow(1.35) * 62).toInt()).coerceAtMost(76)
                 if (particles.size < targetCount) {
@@ -149,16 +181,16 @@ fun WaveformBar(
     }
 
     // 示波器瞬态脉冲驱动：每隔 1.8~3.2 秒随机发射一簇 1~3 峰的仪器脉冲，抵达焦点时触发吸收微光
-    LaunchedEffect(progressStyle, isPlaying, seedKey) {
-        if (progressStyle != ProgressStyle.OSCILLOSCOPE) {
+    LaunchedEffect(progressStyle, followProgress, moving, seedKey, accentColor) {
+        if (followProgress || !moving || progressStyle != ProgressStyle.OSCILLOSCOPE) {
             oscPulses.clear()
             oscImpactGlow = 0f
             return@LaunchedEffect
         }
         var cooldownMs = 350L
         while (true) {
-            val p = currentProgressState
-            if (isPlaying && p > 0.03f) {
+            val p = preview ?: smoothProgress
+            if (p > 0.03f) {
                 cooldownMs -= 16L
                 if (cooldownMs <= 0L) {
                     val peaks = Random.nextInt(1, 4) // 1..3 个尖锐波峰
@@ -199,58 +231,57 @@ fun WaveformBar(
         }
     }
 
-    val isDarkLiquid = progressStyle == ProgressStyle.AURORA_LIQUID
-    val containerMod = when {
+    val isDarkLiquid = !followProgress && progressStyle == ProgressStyle.AURORA_LIQUID
+    val container = when {
         transparentBg -> modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-        isDarkLiquid -> modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF16181C))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+        isDarkLiquid -> modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF16181C))
+        framework == "dark" -> modifier.neumorphicPressed(cornerRadius = 12.dp, depth = 3.dp)
         else -> modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .neumorphicPressed(cornerRadius = 14.dp, depth = 3.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
     }
-
     Box(
-        modifier = containerMod
-            .pointerInput(Unit) {
+        modifier = container.fillMaxWidth().height(52.dp)
+            .padding(horizontal = if (isDarkLiquid) 10.dp else 4.dp)
+            .progressSemantics((preview ?: progress).coerceIn(0f, 1f))
+            .semantics {
+                contentDescription = "播放进度"
+                setProgress { value ->
+                    seek(value.coerceIn(0f, 1f))
+                    true
+                }
+            }
+            .pointerInput(seedKey) {
                 detectTapGestures { offset ->
-                    val frac = (offset.x / size.width).coerceIn(0f, 1f)
-                    if (FieldnoteColors.HapticEnabled) {
+                    if (FieldnoteColors.HapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    seek((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(seedKey) {
+                detectHorizontalDragGestures(
+                    onDragStart = { lastHapticTick = -1 },
+                    onDragCancel = { gesture.cancel(drag) },
+                    onDragEnd = { gesture.finish(seek, drag) }
+                ) { change, _ ->
+                    change.consume()
+                    gesture.move(change.position.x, size.width, drag)
+                    val tick = ((preview ?: 0f) * 40f).toInt()
+                    if (tick != lastHapticTick && FieldnoteColors.HapticEnabled) {
+                        lastHapticTick = tick
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
-                    onSeekFraction(frac)
                 }
             }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    val frac = (change.position.x / size.width).coerceIn(0f, 1f)
-                    val tick = (frac * 40f).toInt()
-                    if (tick != lastHapticTick) {
-                        lastHapticTick = tick
-                        if (FieldnoteColors.HapticEnabled) {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
-                    }
-                    onSeekFraction(frac)
-                }
-            }
+            .padding(vertical = 8.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // 读取 frameTick 确保微粒每帧重绘
+            if (size.width < 4.dp.toPx() || size.height < 4.dp.toPx()) return@Canvas
             @Suppress("UNUSED_EXPRESSION")
             frameTick
-
-            val p = smoothProgress.coerceIn(0f, 1f)
+            val p = (preview ?: smoothProgress).coerceIn(0f, 1f)
             val cursorX = p * size.width
+            if (followProgress) {
+                frameworkProgress(framework, p, accentColor, idle, ink, pulsePhase, moving)
+                return@Canvas
+            }
 
             when (progressStyle) {
                 ProgressStyle.WAVEFORM -> {
@@ -261,7 +292,7 @@ fun WaveformBar(
                         val centerX = idx * slotWidth + slotWidth / 2f
                         val distToCursor = abs(centerX - cursorX)
                         val nearCursorFactor = (1f - (distToCursor / (slotWidth * 5f))).coerceIn(0f, 1f)
-                        val liveBoost = if (isPlaying && nearCursorFactor > 0f) {
+                        val liveBoost = if (moving && nearCursorFactor > 0f) {
                             val wave = 0.5f + 0.5f * sin(pulsePhase * 2.0 * PI + idx * 0.9).toFloat()
                             wave * 0.22f * nearCursorFactor
                         } else 0f
@@ -272,9 +303,9 @@ fun WaveformBar(
                         val leftX = centerX - barWidth / 2f
 
                         val barColor = if (centerX <= cursorX) {
-                            FieldnoteColors.TextPrimary
+                            accentColor
                         } else {
-                            FieldnoteColors.ShadowDark
+                            idle
                         }
 
                         drawRoundRect(
@@ -286,7 +317,7 @@ fun WaveformBar(
                     }
 
                     drawRoundRect(
-                        color = accentColor,
+                        color = ink,
                         topLeft = Offset((cursorX - 1.5.dp.toPx()).coerceIn(0f, size.width - 3.dp.toPx()), 0f),
                         size = Size(3.dp.toPx(), size.height),
                         cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -303,7 +334,7 @@ fun WaveformBar(
                     for (i in 0 until segments) {
                         val left = i * (segW + gap)
                         val isFilled = i <= filledCount && p > 0.005f
-                        val pulseProximity = if (isPlaying && isFilled) {
+                        val pulseProximity = if (moving && isFilled) {
                             (1f - abs(i - waveCenter) / 4.2f).coerceIn(0f, 1f)
                         } else 0f
 
@@ -312,12 +343,12 @@ fun WaveformBar(
                         val topY = (size.height - segH) / 2f
 
                         val color = when {
-                            !isFilled -> FieldnoteColors.ShadowDark.copy(alpha = 0.55f)
+                            !isFilled -> idle.copy(alpha = 0.55f)
                             pulseProximity > 0.2f -> accentColor
                             else -> {
                                 val ratio = i.toFloat() / segments
                                 if (ratio > 0.72f) accentColor.copy(alpha = 0.88f)
-                                else FieldnoteColors.TextPrimary.copy(alpha = 0.85f)
+                                else ink.copy(alpha = 0.85f)
                             }
                         }
 
@@ -338,7 +369,7 @@ fun WaveformBar(
                     val trackH = 4.5.dp.toPx()
 
                     // 1. 柔和极光背景弥散
-                    if (isPlaying) {
+                    if (moving) {
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(glowTer.copy(alpha = 0.16f), Color.Transparent),
@@ -374,8 +405,8 @@ fun WaveformBar(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                glowTer.copy(alpha = if (isPlaying) 0.72f else 0.32f),
-                                glowSec.copy(alpha = if (isPlaying) 0.85f else 0.36f),
+                                glowTer.copy(alpha = if (moving) 0.72f else 0.32f),
+                                glowSec.copy(alpha = if (moving) 0.85f else 0.36f),
                                 Color.Transparent
                             ),
                             startY = curtainTop,
@@ -499,8 +530,8 @@ fun WaveformBar(
                         val tickH = if (isMajor) 11.dp.toPx() else 5.5.dp.toPx()
                         val passed = x <= cursorX
                         drawLine(
-                            color = if (passed) FieldnoteColors.TextPrimary.copy(alpha = 0.72f)
-                            else FieldnoteColors.TextTertiary.copy(alpha = 0.45f),
+                            color = if (passed) ink.copy(alpha = 0.72f)
+                            else ink.copy(alpha = 0.45f),
                             start = Offset(x, cy - tickH),
                             end = Offset(x, cy),
                             strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx()
@@ -509,7 +540,7 @@ fun WaveformBar(
 
                     // 水平导轨 + 进度细线
                     drawLine(
-                        color = FieldnoteColors.ShadowDark,
+                        color = idle,
                         start = Offset(0f, cy + 4.dp.toPx()),
                         end = Offset(size.width, cy + 4.dp.toPx()),
                         strokeWidth = 2.dp.toPx(),
@@ -532,7 +563,7 @@ fun WaveformBar(
                     }
                     drawPath(tri, color = accentColor)
                     drawLine(
-                        color = FieldnoteColors.TextPrimary,
+                        color = ink,
                         start = Offset(cursorX, 2.dp.toPx()),
                         end = Offset(cursorX, size.height),
                         strokeWidth = 1.6.dp.toPx()
@@ -545,7 +576,7 @@ fun WaveformBar(
 
                     // 示波器精密十字刻度底网
                     drawLine(
-                        color = FieldnoteColors.TextTertiary.copy(alpha = 0.18f),
+                        color = ink.copy(alpha = 0.18f),
                         start = Offset(0f, cy),
                         end = Offset(size.width, cy),
                         strokeWidth = 0.9.dp.toPx()
@@ -553,7 +584,7 @@ fun WaveformBar(
                     for (i in 1..7) {
                         val gx = size.width * (i / 8f)
                         drawLine(
-                            color = FieldnoteColors.TextTertiary.copy(alpha = 0.13f),
+                            color = ink.copy(alpha = 0.13f),
                             start = Offset(gx, 4.dp.toPx()),
                             end = Offset(gx, size.height - 4.dp.toPx()),
                             strokeWidth = 0.8.dp.toPx()
@@ -562,7 +593,7 @@ fun WaveformBar(
 
                     // 未播放段：沉静暗灰水平基线
                     drawLine(
-                        color = FieldnoteColors.ShadowDark.copy(alpha = 0.62f),
+                        color = idle.copy(alpha = 0.62f),
                         start = Offset(cursorX, cy),
                         end = Offset(size.width, cy),
                         strokeWidth = 1.6.dp.toPx(),
@@ -649,13 +680,13 @@ fun WaveformBar(
                         val sx = i * step
                         val passed = sx <= cursorX
                         val isMajor = i % 5 == 0
-                        val twinkle = if (isPlaying && passed) {
+                        val twinkle = if (moving && passed) {
                             0.7f + 0.3f * sin(pulsePhase * 2.0 * PI + i * 0.8).toFloat()
                         } else 1f
                         val r = if (isMajor) 2.1.dp.toPx() else 1.25.dp.toPx()
                         drawCircle(
                             color = if (passed) accentColor.copy(alpha = 0.85f * twinkle)
-                            else FieldnoteColors.TextTertiary.copy(alpha = 0.35f),
+                            else ink.copy(alpha = 0.35f),
                             radius = r,
                             center = Offset(sx, cy)
                         )

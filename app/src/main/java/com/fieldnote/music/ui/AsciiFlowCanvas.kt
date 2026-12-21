@@ -2,62 +2,55 @@ package com.fieldnote.music.core.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
-import android.os.Build
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.fieldnote.music.core.theme.FieldnoteColors
+import com.fieldnote.music.core.theme.builtInImage
 import dev.asciicover.AsciiCoverView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
- * MK-I GPU 加速动态 ASCII 流场画布（基于 OpenGL ES 2.0 AsciiCoverView）
- * - 未选图时内置酸橙绿/深翠绿渐变底图，保证随时有流动质感
- * - 播放时流场活跃，暂停时自动降速为微风
+ * Keep one GL surface per visible canvas. The unwarped photo or procedural
+ * landscape is uploaded only on image, tint or aspect changes, never per tick.
  */
 @Composable
 fun AsciiFlowCanvas(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
     sourceBitmap: Bitmap? = null,
-    cellSize: Dp = 10.dp
+    cellSize: Dp = 10.dp,
+    columnsOverride: Int? = null,
+    reduceMotion: Boolean = FieldnoteColors.ReduceMotion,
+    flowTint: Color? = null
 ) {
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val defaultBitmap = remember { createDefaultFlowBitmap() }
-
-    // 确保传入 AsciiCoverView 的一定是未回收的软件位图（ARGB_8888）
-    val safeBitmap = remember(sourceBitmap) {
-        when {
-            sourceBitmap == null || sourceBitmap.isRecycled -> defaultBitmap
-            Build.VERSION.SDK_INT >= 26 && sourceBitmap.config == Bitmap.Config.HARDWARE -> {
-                sourceBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: defaultBitmap
-            }
-            else -> sourceBitmap
+    val owner = LocalLifecycleOwner.current
+    val columns = (columnsOverride ?: (960f / cellSize.value.coerceAtLeast(4f)).toInt()).coerceIn(64, 160)
+    val motion = when {
+        reduceMotion -> 0f
+        isPlaying -> .65f
+        else -> .22f
+    }
+    val photo = remember(sourceBitmap) {
+        sourceBitmap?.takeUnless { it.isRecycled }?.let {
+            if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it
         }
     }
-
-    // 根据 cellSize 粗略换算列数（64..256）
-    val columns = remember(cellSize) {
-        (960f / cellSize.value.coerceAtLeast(4f)).toInt().coerceIn(64, 160)
-    }
-
-    var coverView by remember { mutableStateOf<AsciiCoverView?>(null) }
-
-    // 同步 Activity / 页面生命周期，防止切后台空转或黑屏
-    DisposableEffect(lifecycleOwner, coverView) {
-        val view = coverView
-        if (view != null && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            view.onResume()
-        }
+    var surface by remember { mutableStateOf<AsciiCoverView?>(null) }
+    DisposableEffect(owner, surface) {
+        val view = surface
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> view?.onResume()
@@ -65,76 +58,63 @@ fun AsciiFlowCanvas(
                 else -> Unit
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
+        owner.lifecycle.addObserver(observer)
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+            owner.lifecycle.removeObserver(observer)
             view?.onPause()
         }
     }
-
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            AsciiCoverView(context).apply {
-                setColumns(columns)
-                setPaper(0.55f)
-                setExposure(0.92f)
-                setMotion(if (isPlaying) 0.65f else 0.22f)
-                setCover(safeBitmap)
-                coverView = this
+    BoxWithConstraints(modifier) {
+        // Preserve the horizon's vertical position in both a tall phone and a wide player.
+        val ratio = ((maxWidth.value / maxHeight.value.coerceAtLeast(1f)).coerceIn(.25f, 4f) * 40).roundToInt()
+        val landscape = if (photo == null) {
+            val generation by produceState<Bitmap?>(null, ratio, flowTint) {
+                value = withContext(Dispatchers.Default) {
+                    grassWave(ratio / 40f, flowTint?.toArgb())
+                }
             }
-        },
-        update = { view ->
-            view.setColumns(columns)
-            view.setMotion(if (isPlaying) 0.65f else 0.22f)
-            view.setCover(safeBitmap)
-        }
-    )
-}
-
-/**
- * 未选自定义图片时的默认流场底图（酸橙绿 -> 深翠绿 -> 暖琥珀微光）
- */
-private fun createDefaultFlowBitmap(): Bitmap {
-    val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
-    val canvas = AndroidCanvas(bmp)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(
-            0f, 0f, 128f, 128f,
-            intArrayOf(
-                0xFF16301C.toInt(),
-                0xFF5FA824.toInt(),
-                0xFFC8FF2E.toInt(),
-                0xFF224228.toInt()
-            ),
-            floatArrayOf(0f, 0.38f, 0.68f, 1f),
-            Shader.TileMode.CLAMP
+            generation
+        } else null
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context -> AsciiCoverView(context).also { surface = it } },
+            update = { view ->
+                view.setColumns(columns)
+                view.setPaper(if (photo == null) .095f else .24f)
+                view.setExposure(1f)
+                view.setMotion(motion)
+                view.setCover(photo ?: landscape)
+            }
         )
     }
-    canvas.drawRect(0f, 0f, 128f, 128f, paint)
-    return bmp
 }
 
+/** One shared path format for the library deck, desk mode and the settings preview. */
 @Composable
-fun rememberAsciiBitmap(path: String?): Bitmap? {
-    val state by produceState<Bitmap?>(initialValue = null, key1 = path) {
-        value = if (path.isNullOrBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(path, opts)
-                    val maxDim = maxOf(opts.outWidth, opts.outHeight)
-                    var sample = 1
-                    while (maxDim / sample > 512) sample *= 2
-                    BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
-                    })
-                }.getOrNull()
-            }
+fun rememberAsciiBitmap(path: String?): Bitmap? = key(path) {
+    val resources = LocalContext.current.resources
+    val bitmap by produceState<Bitmap?>(null) {
+        if (path.isNullOrBlank()) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val image = builtInImage(path)
+                fun decode(opts: BitmapFactory.Options): Bitmap? {
+                    opts.inScaled = false
+                    return if (image != null) BitmapFactory.decodeResource(resources, image, opts)
+                    else BitmapFactory.decodeFile(path, opts)
+                }
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                decode(options)
+                if (options.outWidth <= 0 || options.outHeight <= 0) return@runCatching null
+                val longest = maxOf(options.outWidth, options.outHeight)
+                var sample = 1
+                while (longest / sample > 768) sample *= 2
+                decode(BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                })
+            }.getOrNull()
         }
     }
-    return state
+    bitmap
 }
