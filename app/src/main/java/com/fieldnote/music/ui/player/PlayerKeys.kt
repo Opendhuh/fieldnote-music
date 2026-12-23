@@ -6,9 +6,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -127,9 +129,43 @@ internal fun PlayerHeader(track: Track, playing: Boolean, back: () -> Unit, queu
             }
         }
         PlayerKey("播放目录", Modifier.size(48.dp), queue, small = true) {
-            Icon(Icons.Rounded.MoreHoriz, null, tint = ink)
+            Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = ink)
         }
     }
+}
+
+@Composable
+internal fun CurrentTrackMenuKey(track: Track) {
+    val openMenu = LocalTrackMenu.current
+    PlayerKey("更多操作，${track.title}", Modifier.size(48.dp), { openMenu(track) },
+        small = true, shortcut = true) { ink ->
+        Icon(Icons.Rounded.MoreVert, null, tint = ink)
+    }
+}
+
+/** List rows keep a long-press shortcut to their original add-to-playlist action. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TrackMenuIcon(
+    track: Track,
+    tint: Color = Colors.TextSecondary,
+    onAddToPlaylist: (() -> Unit)? = null
+) {
+    val openMenu = LocalTrackMenu.current
+    Icon(
+        imageVector = Icons.Rounded.MoreVert,
+        contentDescription = "更多操作，${track.title}",
+        tint = tint,
+        modifier = Modifier.size(48.dp)
+            .clip(RoundedCornerShape(Colors.Framework.radius.dp))
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = if (onAddToPlaylist != null) "加入歌单" else null,
+                onLongClick = onAddToPlaylist,
+                onClick = { openMenu(track) }
+            )
+            .padding(12.dp)
+    )
 }
 
 @Composable

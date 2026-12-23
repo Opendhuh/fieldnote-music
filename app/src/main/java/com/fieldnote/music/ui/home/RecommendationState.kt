@@ -45,15 +45,15 @@ internal class RecommendationState(
         private set
     var pulseLoading by mutableStateOf(false)
         private set
-    private var pulseQueue by mutableStateOf<List<Track>?>(null)
+    private var pulseSession by mutableStateOf<Pair<Long, Int>?>(null)
 
-    fun pulseCount(queue: List<Track>): Int? = pulseQueue?.takeIf { it == queue }?.size
+    fun pulseCount(sessionId: Long): Int? = pulseSession?.takeIf { it.first == sessionId }?.second
 
     fun syncSessionAndDay() {
         val today = LocalDate.now()
         val key = ncmSessionKey(app.cookieVault.getCookie(SourceType.NCM))
         if (session == key && date == today) return
-        if (session != key) pulseQueue = null
+        if (session != key) pulseSession = null
         cancelPending()
         restore?.cancel()
         date = today
@@ -134,8 +134,8 @@ internal class RecommendationState(
                 // A newer explicit song/queue selection wins over a slow recommendation.
                 if (revision != player.selectionRevision) return@launch
                 val result = response.getOrElse { return@launch reportFailure("心动", it) }
-                pulseQueue = result.tracks
-                player.playFromQueue(result.tracks, 0)
+                player.playPulse(result.tracks)
+                pulseSession = player.state.value.order.sessionId to result.tracks.size
                 onOpenQueue()
             } finally {
                 if (isActive) pulseLoading = false

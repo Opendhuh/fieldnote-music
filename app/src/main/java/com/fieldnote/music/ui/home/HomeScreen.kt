@@ -42,6 +42,7 @@ import com.fieldnote.music.data.local.dao.PlaylistSummary
 import com.fieldnote.music.domain.model.SourceType
 import com.fieldnote.music.domain.model.Track
 import com.fieldnote.music.player.PlaybackUiState
+import com.fieldnote.music.ui.player.TrackMenuIcon
 
 @Composable
 fun HomeScreen(
@@ -388,15 +389,6 @@ internal fun TrackRow(
                 .clickable(onClick = onToggleFav)
                 .padding(13.dp)
         )
-        Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = "加入歌单",
-            tint = FieldnoteColors.TextSecondary,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onAddToPlaylist)
-                .padding(12.dp)
-        )
+        TrackMenuIcon(track, onAddToPlaylist = onAddToPlaylist)
     }
 }

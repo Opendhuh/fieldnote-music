@@ -61,6 +61,7 @@ import com.fieldnote.music.core.ui.AsciiFlowCanvas
 import com.fieldnote.music.core.ui.formatMillis
 import com.fieldnote.music.core.ui.rememberAsciiBitmap
 import com.fieldnote.music.player.PlaybackUiState
+import com.fieldnote.music.ui.player.TrackMenuIcon
 
 internal val homeId get() = Colors.FrameworkId
 internal val homeSoft get() = homeId == "neu" || homeId == "dark"
@@ -210,6 +211,12 @@ internal fun PlayerDeck(
                     top = 13.dp, bottom = 13.dp
                 ).fillMaxWidth()
             )
+            if (current != null) {
+                Box(Modifier.align(Alignment.TopEnd), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(32.dp).background(Color.Black.copy(alpha = .65f), CircleShape))
+                    TrackMenuIcon(current, Color.White)
+                }
+            }
         }
         val joined = mechanical || id == "construct"
         Row(
@@ -348,7 +355,10 @@ private fun DeckReadout(
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
         Text(
             "● $status" + (current?.let { "  /  ${it.source.tag}" } ?: ""),
-            modifier = badge, fontFamily = MonoFont, color = accent, fontSize = 10.sp,
+            modifier = if (wide && current != null) {
+                Modifier.padding(start = if (centered) 36.dp else 0.dp, end = 36.dp).then(badge)
+            } else badge,
+            fontFamily = MonoFont, color = accent, fontSize = 10.sp,
             lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
         if (wide) Spacer(Modifier.weight(1f))

@@ -63,7 +63,9 @@ import com.fieldnote.music.ui.home.HomeScreen
 import com.fieldnote.music.ui.home.RecommendationState
 import com.fieldnote.music.ui.player.DeskModeScreen
 import com.fieldnote.music.ui.player.NowPlayingScreen
-import com.fieldnote.music.ui.player.QueueDialog
+import com.fieldnote.music.ui.player.QueueControls
+import com.fieldnote.music.ui.player.LocalTrackMenu
+import com.fieldnote.music.ui.player.TrackMenuIcon
 import com.fieldnote.music.ui.playlist.*
 import com.fieldnote.music.ui.settings.DiagnosticsScreen
 import androidx.compose.animation.AnimatedVisibility
@@ -74,6 +76,7 @@ import com.fieldnote.music.ui.settings.SettingsScreen
 import com.fieldnote.music.ui.splash.SplashScreen
 import com.fieldnote.music.widget.FieldnoteWidgetProvider
 import androidx.lifecycle.Lifecycle
+import androidx.room.withTransaction
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -146,7 +149,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val app = application as FieldnoteApp
             val appearance by app.appearanceStore.config.collectAsState()
-            FieldnoteTheme(appearance = appearance) {
+            val queueControls = remember(player) { QueueControls(player) }
+            PlaybackTheme(appearance, queueControls) {
                 val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 val playbackState by player.state.collectAsState()
@@ -581,7 +585,7 @@ class MainActivity : ComponentActivity() {
                                             dailyCount = recommendations.daily?.size,
                                             dailyLoading = recommendations.dailyLoading,
                                             pulseLoading = recommendations.pulseLoading,
-                                            pulseCount = recommendations.pulseCount(playbackState.queue),
+                                            pulseCount = recommendations.pulseCount(playbackState.order.sessionId),
                                             onDaily = { recommendations.openDaily() },
                                             onPulse = recommendations::startPulse
                                         )
@@ -706,13 +710,26 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                queueControls.Dialogs(app, playbackState, showQueue, { showQueue = it },
+                    favoriteTrackIds, ::toggleFavorite, { trackPendingAddToPlaylist = it })
+
                 if (showCreatePlaylist) {
                     CreatePlaylistDialog(
                         onCreate = { name ->
-                            scope.launch(Dispatchers.IO) {
-                                playlistDao.insertPlaylist(PlaylistEntity(name = name))
-                            }
+                            val pending = trackPendingAddToPlaylist
+                            trackPendingAddToPlaylist = null
                             showCreatePlaylist = false
+                            scope.launch {
+                                try {
+                                    app.database.withTransaction {
+                                        val id = playlistDao.insertPlaylist(PlaylistEntity(name = name))
+                                        if (pending != null) playlistDao.insertTrack(PlaylistTrackEntity.fromTrack(id, pending))
+                                    }
+                                    if (pending != null) Toast.makeText(context, "已加入《$name》", Toast.LENGTH_SHORT).show()
+                                } catch (_: android.database.sqlite.SQLiteException) {
+                                    Toast.makeText(context, "歌单创建失败，请重试", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         },
                         onDismiss = { showCreatePlaylist = false }
                     )
@@ -789,36 +806,28 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                trackPendingAddToPlaylist?.let { pendingTrack ->
+                trackPendingAddToPlaylist?.takeUnless { showCreatePlaylist }?.let { pendingTrack ->
                     AddToPlaylistDialog(
                         track = pendingTrack,
                         playlists = playlists,
                         onSelectPlaylist = { pl ->
-                            scope.launch(Dispatchers.IO) {
-                                if (playlistDao.countTrackInPlaylist(pl.id, pendingTrack.id) == 0) {
-                                    playlistDao.insertTrack(PlaylistTrackEntity.fromTrack(pl.id, pendingTrack))
+                            trackPendingAddToPlaylist = null
+                            scope.launch {
+                                val result = try {
+                                    app.database.withTransaction {
+                                        if (playlistDao.countTrackInPlaylist(pl.id, pendingTrack.id) == 0) {
+                                            playlistDao.insertTrack(PlaylistTrackEntity.fromTrack(pl.id, pendingTrack))
+                                            "已加入《${pl.name}》"
+                                        } else "歌曲已在《${pl.name}》中"
+                                    }
+                                } catch (_: android.database.sqlite.SQLiteException) {
+                                    "加入歌单失败，请重试"
                                 }
+                                Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
                             }
-                            Toast.makeText(context, "已加入《${pl.name}》", Toast.LENGTH_SHORT).show()
-                            trackPendingAddToPlaylist = null
                         },
-                        onCreateNew = {
-                            trackPendingAddToPlaylist = null
-                            showCreatePlaylist = true
-                        },
+                        onCreateNew = { showCreatePlaylist = true },
                         onDismiss = { trackPendingAddToPlaylist = null }
-                    )
-                }
-
-                if (showQueue) {
-                    QueueDialog(
-                        queue = playbackState.queue,
-                        currentTrackId = playbackState.currentTrack?.id,
-                        onSelectIndex = { idx ->
-                            player.playFromQueue(playbackState.queue, idx)
-                            showQueue = false
-                        },
-                        onDismiss = { showQueue = false }
                     )
                 }
 
@@ -864,6 +873,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaybackTheme(
+    appearance: com.fieldnote.music.core.prefs.AppearanceConfig,
+    controls: QueueControls,
+    content: @Composable () -> Unit
+) {
+    CompositionLocalProvider(LocalTrackMenu provides controls.openMenu) {
+        FieldnoteTheme(appearance = appearance, content = content)
     }
 }
 
@@ -914,6 +934,7 @@ private fun GlobalMiniPlayer(
                 color = if (state.errorMessage != null) androidx.compose.ui.graphics.Color(0xFFFFA694) else FieldnoteColors.ShadowLight.copy(alpha = .82f)
             )
         }
+        TrackMenuIcon(track, FieldnoteColors.ShadowLight)
         Box(
             modifier = Modifier
                 .size(38.dp)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -31,6 +33,7 @@ import com.fieldnote.music.core.ui.*
 import com.fieldnote.music.data.local.dao.PlaylistSummary
 import com.fieldnote.music.data.source.BiliFavFolder
 import com.fieldnote.music.domain.model.Track
+import com.fieldnote.music.ui.player.TrackMenuIcon
 
 @Composable
 fun PlaylistDetailScreen(
@@ -161,7 +164,7 @@ fun PlaylistDetailScreen(
             NeuCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (tracks.isEmpty()) {
                     Text(
-                        "歌单还是空的，去曲库搜索歌曲点击右侧「+」或红心即可加入",
+                        "歌单还是空的，去曲库搜索歌曲，点右侧「⋮」选择「加入歌单」",
                         style = MaterialTheme.typography.bodyMedium,
                         color = FieldnoteColors.TextTertiary,
                         modifier = Modifier.padding(vertical = 20.dp)
@@ -231,22 +234,24 @@ fun PlaylistDetailScreen(
                                                 .neumorphicPressed(cornerRadius = 4.dp, depth = 1.dp)
                                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                                         )
-                                        Text(track.artist, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(track.artist, modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(formatMillis(track.durationMs), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                     }
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                Text(formatMillis(track.durationMs), style = MaterialTheme.typography.labelSmall)
                                 if (!selectionMode) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "移除",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = FieldnoteColors.AccentCoral,
-                                        modifier = Modifier
+                                    Box(
+                                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .clickable { onRemoveTrack(track) }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                                    )
+                                            .clickable(role = Role.Button, onClickLabel = "从歌单移除${track.title}") {
+                                                onRemoveTrack(track)
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("移除", style = MaterialTheme.typography.labelSmall,
+                                            color = FieldnoteColors.AccentCoral)
+                                    }
+                                    TrackMenuIcon(track)
                                 }
                             }
                         }
@@ -610,8 +615,8 @@ fun AddToPlaylistDialog(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    playlists.forEach { pl ->
+                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(playlists, key = { it.id }) { pl ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

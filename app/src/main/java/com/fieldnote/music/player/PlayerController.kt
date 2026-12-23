@@ -31,8 +31,7 @@ import java.util.*
 
 data class PlaybackUiState(
     val currentTrack: Track? = null,
-    val queue: List<Track> = emptyList(),
-    val currentIndex: Int = -1,
+    val order: PlaybackQueue = PlaybackQueue(),
     val loopMode: LoopMode = LoopMode.LIST,
     val isPlaying: Boolean = false,
     val isLoading: Boolean = false,
@@ -41,6 +40,10 @@ data class PlaybackUiState(
     val lyrics: List<LyricLine> = emptyList(),
     val errorMessage: String? = null
 ) {
+    val entries get() = order.entries
+    val currentIndex get() = order.currentIndex
+    val queue get() = order.tracks
+
     fun currentLyricLine(): LyricLine? {
         if (lyrics.isEmpty()) return null
         return lyrics.lastOrNull { it.timeMs <= positionMs + 300L } ?: lyrics.firstOrNull()
@@ -61,7 +64,9 @@ class PlayerController(
         private set
     private var lastWidgetPushMs: Long = 0L
     private val preResolvedCache = java.util.concurrent.ConcurrentHashMap<String, Pair<StreamInfo, Long>>()
-    private var preResolvingTrackId: String? = null
+    private val nextSelection = NextSelection()
+    private var prefetchJob: Job? = null
+    private var prefetchId: Long? = null
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -105,38 +110,34 @@ class PlayerController(
     }
 
     fun playFromQueue(tracks: List<Track>, startIndex: Int) {
-        if (tracks.isEmpty() || startIndex !in tracks.indices) return
-        _state.value = _state.value.copy(queue = tracks, currentIndex = startIndex)
-        playTrackInternal(tracks[startIndex])
+        if (startIndex !in tracks.indices) return
+        start(PlaybackQueue.start(tracks, startIndex))
     }
 
-    fun playTrack(track: Track) {
-        val currentQueue = _state.value.queue
-        val idx = currentQueue.indexOfFirst { it.id == track.id }
-        if (idx >= 0) {
-            _state.value = _state.value.copy(currentIndex = idx)
-        } else {
-            val newQueue = listOf(track) + currentQueue
-            _state.value = _state.value.copy(queue = newQueue, currentIndex = 0)
-        }
-        playTrackInternal(track)
+    fun playPulse(tracks: List<Track>) {
+        if (tracks.isNotEmpty()) start(PlaybackQueue.start(tracks, 0, pulse = true))
     }
 
-    private fun playTrackInternal(track: Track) {
+    fun playTrack(track: Track) = start(_state.value.order.playNow(track))
+
+    fun playEntry(id: Long) {
+        val order = _state.value.order
+        if (order.index(id) >= 0) start(order.select(id))
+    }
+
+    private fun start(order: PlaybackQueue) {
+        val track = order.current?.track ?: return
         if (track.source !in providers) return
+        stopPrefetch()
         selectionRevision++
         selectionJob?.cancel()
+        _state.value = _state.value.copy(
+            order = order, currentTrack = track, isLoading = true, errorMessage = null,
+            positionMs = 0L, durationMs = track.durationMs, lyrics = emptyList()
+        )
+        mediaController?.pause()
+        pushWidgetUpdate(force = true)
         selectionJob = scope.launch {
-            _state.value = _state.value.copy(
-                currentTrack = track,
-                isLoading = true,
-                errorMessage = null,
-                positionMs = 0L,
-                durationMs = track.durationMs,
-                lyrics = emptyList()
-            )
-            pushWidgetUpdate(force = true)
-
             // 异步拉取同步歌词
             launch(Dispatchers.IO) {
                 val loaded = lyricRepository.fetchLyrics(track)
@@ -195,6 +196,47 @@ class PlayerController(
         }
     }
 
+    // Only the upcoming order changes here. Never cancel selectionJob or touch Media3, lyrics or history.
+    fun enqueue(track: Track, next: Boolean, existing: Long? = null): QueueEdit? =
+        commitEdit(_state.value.order.enqueue(track, next, existing))
+
+    fun moveEntry(id: Long, target: Long): QueueEdit? = commitEdit(_state.value.order.move(id, target))
+
+    private fun commitEdit(order: PlaybackQueue): QueueEdit? {
+        val state = _state.value
+        if (order == state.order) return null
+        selectionRevision++
+        _state.value = state.copy(order = order)
+        updatePrefetch()
+        return QueueEdit(state.order, selectionRevision)
+    }
+
+    fun undo(edit: QueueEdit): Boolean {
+        val restored = edit.restore(_state.value, selectionRevision) ?: return false
+        selectionRevision++
+        _state.value = restored
+        updatePrefetch()
+        return true
+    }
+
+    private fun stopPrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchId = null
+    }
+
+    private fun updatePrefetch() {
+        val state = _state.value
+        if (state.isLoading || state.currentTrack == null || state.loopMode == LoopMode.SINGLE) {
+            stopPrefetch()
+            return
+        }
+        if (prefetchId != null &&
+            state.entries.getOrNull(nextSelection.peek(state.order, state.loopMode))?.id != prefetchId
+        ) stopPrefetch()
+        maybePreResolveNext(state.positionMs, state.durationMs)
+    }
+
     private suspend fun resolveWithRetryAndFallback(track: Track): Result<StreamInfo> {
         val provider = providers[track.source] ?: return Result.failure(Exception("未知音源"))
         var result: Result<StreamInfo> = Result.failure(Exception("未解析"))
@@ -239,27 +281,28 @@ class PlayerController(
     private fun maybePreResolveNext(posMs: Long, durMs: Long) {
         if (durMs <= 30_000L || durMs - posMs > 25_000L) return
         val s = _state.value
-        if (s.queue.size <= 1 || s.loopMode == LoopMode.SINGLE || s.loopMode == LoopMode.SHUFFLE) return
-        val nextIndex = (s.currentIndex + 1) % s.queue.size
-        val nextTrack = s.queue.getOrNull(nextIndex) ?: return
-        if (preResolvedCache.containsKey(nextTrack.id) || preResolvingTrackId == nextTrack.id) return
-
-        preResolvingTrackId = nextTrack.id
-        scope.launch {
-            try {
-                val res = resolveWithRetryAndFallback(nextTrack)
-                res.onSuccess { info ->
-                    preResolvedCache[nextTrack.id] = info to System.currentTimeMillis()
-                    FieldnoteLogger.i("PLAYER", "已提前预解析下一首: ${nextTrack.title}")
-                }
-            } finally {
-                if (preResolvingTrackId == nextTrack.id) preResolvingTrackId = null
+        if (s.isLoading || s.currentIndex < 0 || s.entries.size <= 1 || s.loopMode == LoopMode.SINGLE) return
+        val entry = s.entries.getOrNull(nextSelection.peek(s.order, s.loopMode)) ?: return
+        val nextTrack = entry.track
+        if (prefetchId == entry.id) return
+        stopPrefetch()
+        val cached = preResolvedCache[nextTrack.id]
+        if (cached != null && System.currentTimeMillis() - cached.second < 600_000L) return
+        prefetchId = entry.id
+        prefetchJob = scope.launch {
+            val res = resolveWithRetryAndFallback(nextTrack)
+            ensureActive()
+            res.onSuccess { info ->
+                preResolvedCache[nextTrack.id] = info to System.currentTimeMillis()
+                FieldnoteLogger.i("PLAYER", "已提前预解析下一首: ${nextTrack.title}")
             }
         }
     }
 
     private fun handleTrackEnded() {
         val s = _state.value
+        // An old item can finish while a manual skip is resolving the new stream.
+        if (s.isLoading || s.errorMessage != null) return
         if (s.loopMode == LoopMode.SINGLE) {
             seekTo(0L)
             mediaController?.play()
@@ -270,25 +313,19 @@ class PlayerController(
 
     fun playNext() {
         val s = _state.value
-        if (s.queue.isEmpty()) return
-        val nextIndex = when (s.loopMode) {
-            LoopMode.SHUFFLE -> if (s.queue.size == 1) 0 else (s.queue.indices - s.currentIndex).random()
-            else -> (s.currentIndex + 1) % s.queue.size
-        }
-        _state.value = s.copy(currentIndex = nextIndex)
-        playTrackInternal(s.queue[nextIndex])
+        val next = nextSelection.peek(s.order, s.loopMode)
+        s.entries.getOrNull(next)?.let { playEntry(it.id) }
     }
 
     fun playPrevious() {
         val s = _state.value
-        if (s.queue.isEmpty()) return
+        if (s.entries.isEmpty()) return
         if (s.positionMs > 4_000L) {
             seekTo(0L)
             return
         }
-        val prevIndex = if (s.currentIndex <= 0) s.queue.lastIndex else s.currentIndex - 1
-        _state.value = s.copy(currentIndex = prevIndex)
-        playTrackInternal(s.queue[prevIndex])
+        val prevIndex = if (s.currentIndex <= 0) s.entries.lastIndex else s.currentIndex - 1
+        playEntry(s.entries[prevIndex].id)
     }
 
     fun cycleLoopMode() {
@@ -298,6 +335,7 @@ class PlayerController(
             LoopMode.SHUFFLE -> LoopMode.LIST
         }
         _state.value = _state.value.copy(loopMode = next)
+        updatePrefetch()
         FieldnoteLogger.i("PLAYER", "循环模式切换为: ${next.label}")
         pushWidgetUpdate(force = true)
     }
@@ -325,6 +363,9 @@ class PlayerController(
     }
 
     fun togglePlayPause() {
+        val state = _state.value
+        if (state.currentTrack == null && state.entries.isNotEmpty()) return playNext()
+        if (state.errorMessage != null) state.order.current?.let { return playEntry(it.id) }
         mediaController?.let { if (it.isPlaying) it.pause() else it.play() }
         pushWidgetUpdate(force = true)
     }
@@ -359,7 +400,7 @@ class PlayerController(
         scope.launch {
             while (isActive) {
                 mediaController?.let { c ->
-                    if (c.isPlaying) {
+                    if (c.isPlaying && !_state.value.isLoading) {
                         val pos = c.currentPosition.coerceAtLeast(0L)
                         val dur = c.duration.takeIf { it > 0 } ?: _state.value.durationMs
                         _state.value = _state.value.copy(

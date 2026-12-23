@@ -10,12 +10,18 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.8.0 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.8.0/fieldnote-music-v0.8.0.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.0) · [上一版 v0.7.1](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.7.1)
+- **Android 10 及以上** · [下载 v0.8.1 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.8.1/fieldnote-music-v0.8.1.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.1) · [上一版 v0.8.0](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.0)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
+
+### v0.8.1 · 边听边插歌，长按拖动排序
+
+- **点歌名旁的 ⋮**　从当前歌曲选择「下一首播放」或「加入播放队尾」，再从歌单或搜索中选歌。也可直接在搜索结果、日推、歌手作品、歌单里点目标歌曲的 ⋮。连续插播按点选顺序播放，操作期间保留播放进度和暂停状态。
+- **按住歌曲拖动**　从播放页右上角打开播放目录，长按歌名或封面，上下拖动，松手确认。停在边缘可自动滚动。正在播放的歌曲也能移动，同一首歌的多个条目各自独立。插歌或排序后，可在提示消失前撤销最近一次编辑。
+- **原歌单顺序不变**　调整只对本次播放队列生效。列表循环在插播后接回原队列。随机播放先处理连续插播，单曲循环需手动点下一首或退出循环。点「立即播放」会切到所选歌曲。
 
 ### v0.8.0 · 12 套界面、歌手档案与桌搭
 
@@ -35,7 +41,7 @@
 
 不同音源提供的简介、作品数量和播放权限会有差异。单个音源暂不可用时仍可浏览其余结果。旧歌单缺少歌手标识时会尝试按原曲目查询，无法确认时可以手动选择。
 
-[本次更新说明](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
+[v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
 
 ### 选择界面风格
 

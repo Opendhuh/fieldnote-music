@@ -231,7 +231,7 @@ private fun SongInfo(
     }.padding(start = 20.dp) else Modifier
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).then(edge)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (centered) Spacer(Modifier.width(48.dp))
+            if (centered) FavoriteKey(track.id, favorite, like)
             Column(Modifier.weight(1f),
                 horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
                 AnimatedContent(track.title, label = "title", transitionSpec = {
@@ -244,7 +244,7 @@ private fun SongInfo(
                         color = if (id == "maximal") accent else Colors.TextPrimary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(Modifier.heightIn(min = 44.dp).clickable(
+                Row(Modifier.heightIn(min = 48.dp).clickable(
                     role = Role.Button, onClickLabel = "打开歌手详情", onClick = artist),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(track.artist.ifBlank { "查找歌手" }, modifier = Modifier.weight(1f, fill = false),
@@ -252,7 +252,11 @@ private fun SongInfo(
                     Icon(Icons.Rounded.ChevronRight, null, Modifier.size(21.dp), tint = Colors.TextSecondary)
                 }
             }
-            FavoriteKey(track.id, favorite, like)
+            if (!centered) {
+                FavoriteKey(track.id, favorite, like)
+                Spacer(Modifier.width(4.dp))
+            }
+            CurrentTrackMenuKey(track)
         }
         val background = when (id) {
             "brutal" -> Modifier.background(Colors.TextPrimary)

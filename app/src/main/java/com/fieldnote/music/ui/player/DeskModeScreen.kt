@@ -155,7 +155,7 @@ fun DeskModeScreen(
                         Column(Modifier.weight(1f)) {
                             DeskClock(true, clockWidth, spacing, framework)
                             Spacer(Modifier.height(spacing))
-                            DeskSong(state, accent, reduced, false)
+                            DeskSong(state, accent, reduced, centered = false, controls = controls)
                         }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             DeskLyric(state, framework, reduced, tight)
@@ -171,7 +171,7 @@ fun DeskModeScreen(
                         Spacer(Modifier.weight(.34f))
                         DeskClock(false, clockWidth, spacing, framework)
                         Spacer(Modifier.height(spacing))
-                        DeskSong(state, accent, reduced, true)
+                        DeskSong(state, accent, reduced, centered = true, controls = controls)
                         Spacer(Modifier.weight(.20f))
                         DeskLyric(state, framework, reduced, condensed)
                         Spacer(Modifier.weight(.66f))
@@ -258,23 +258,24 @@ internal fun DeskKey(
 }
 
 @Composable
-private fun DeskSong(state: PlaybackUiState, accent: Color, reduced: Boolean, centered: Boolean) {
+private fun DeskSong(state: PlaybackUiState, accent: Color, reduced: Boolean, centered: Boolean, controls: Boolean) {
     val track = state.currentTrack
+    val openMenu = LocalTrackMenu.current
     val tick = if (reduced || !state.isPlaying) 0f else state.positionMs / 123f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Canvas(Modifier.size(18.dp)) {
+        Canvas(Modifier.size(if (centered && track != null) 48.dp else 18.dp, 18.dp)) {
             for (i in 0..4) {
                 val bar = if (!state.isPlaying) .12f else .24f + .66f * (.5f + .5f * sin(tick + i * 1.7f))
-                val x = (i + .5f) * size.width / 5
+                val x = center.x + (i - 2) * size.height / 5
                 val h = size.height * bar / 2
                 drawLine(accent, Offset(x, center.y - h), Offset(x, center.y + h), 2.dp.toPx(), StrokeCap.Round)
             }
         }
-        Spacer(Modifier.width(10.dp))
+        if (!centered || track == null) Spacer(Modifier.width(10.dp))
         Text(
             text = buildAnnotatedString {
                 withStyle(SpanStyle(color = deskWhite, fontWeight = FontWeight.Bold)) {
@@ -282,8 +283,19 @@ private fun DeskSong(state: PlaybackUiState, accent: Color, reduced: Boolean, ce
                 }
                 if (!track?.artist.isNullOrBlank()) append("   ·   ${track?.artist}")
             },
+            modifier = Modifier.weight(1f, fill = false),
             color = deskMist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp
         )
+        if (track != null) {
+            // Keep the title and clock still when the desk controls fade out.
+            Box(Modifier.size(48.dp)) {
+                DeskControls(controls, reduced) {
+                    DeskKey(Icons.Rounded.MoreVert, "更多操作，${track.title}", accent, plain = true) {
+                        openMenu(track)
+                    }
+                }
+            }
+        }
     }
 }
 
