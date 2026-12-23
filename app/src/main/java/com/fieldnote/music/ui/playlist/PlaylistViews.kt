@@ -1,6 +1,7 @@
 package com.fieldnote.music.ui.playlist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +35,10 @@ import com.fieldnote.music.data.local.dao.PlaylistSummary
 import com.fieldnote.music.data.source.BiliFavFolder
 import com.fieldnote.music.domain.model.Track
 import com.fieldnote.music.ui.player.TrackMenuIcon
+
+// HUD cards have no surface. Dialogs need their own opaque plane above the library.
+private fun Modifier.modalPlane() =
+    if (FieldnoteColors.IsVoid) background(FieldnoteColors.SurfaceRaised) else this
 
 @Composable
 fun PlaylistDetailScreen(
@@ -161,7 +166,10 @@ fun PlaylistDetailScreen(
                 }
             }
 
-            NeuCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            NeuCard(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(if (FieldnoteColors.IsVoid) 0.dp else 18.dp)
+            ) {
                 if (tracks.isEmpty()) {
                     Text(
                         "歌单还是空的，去曲库搜索歌曲，点右侧「⋮」选择「加入歌单」",
@@ -202,6 +210,9 @@ fun PlaylistDetailScreen(
                                             .padding(end = 10.dp)
                                             .size(20.dp)
                                             .clip(CircleShape)
+                                            .then(if (FieldnoteColors.IsVoid) Modifier.border(1.dp,
+                                                if (isSelected) FieldnoteColors.AccentInk else FieldnoteColors.TextSecondary,
+                                                CircleShape) else Modifier)
                                             .background(if (isSelected) FieldnoteColors.Charcoal else FieldnoteColors.CanvasBase)
                                             .neumorphicPressed(cornerRadius = 99.dp, depth = if (isSelected) 0.dp else 1.dp),
                                         contentAlignment = Alignment.Center
@@ -223,7 +234,9 @@ fun PlaylistDetailScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(track.title, style = MaterialTheme.typography.bodyMedium,
+                                        color = if (FieldnoteColors.IsVoid && active) FieldnoteColors.AccentInk else Color.Unspecified,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Spacer(Modifier.height(2.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
@@ -317,7 +330,7 @@ fun PlaylistDetailScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     NeuCard(
-                        modifier = Modifier.fillMaxWidth().padding(22.dp).clickable(enabled = false) {},
+                        modifier = Modifier.fillMaxWidth().padding(22.dp).modalPlane().clickable(enabled = false) {},
                         cornerRadius = 22.dp
                     ) {
                         Text(
@@ -395,7 +408,7 @@ fun CreatePlaylistDialog(
             contentAlignment = Alignment.Center
         ) {
             NeuCard(
-                modifier = Modifier.fillMaxWidth().padding(22.dp).clickable(enabled = false) {},
+                modifier = Modifier.fillMaxWidth().padding(22.dp).modalPlane().clickable(enabled = false) {},
                 cornerRadius = 22.dp
             ) {
                 Text("新建混合歌单", style = MaterialTheme.typography.titleMedium)
@@ -459,7 +472,7 @@ fun ImportPlaylistDialog(
             contentAlignment = Alignment.Center
         ) {
             NeuCard(
-                modifier = Modifier.fillMaxWidth().padding(22.dp).clickable(enabled = false) {},
+                modifier = Modifier.fillMaxWidth().padding(22.dp).modalPlane().clickable(enabled = false) {},
                 cornerRadius = 22.dp
             ) {
                 Text("跨平台一键导入歌单", style = MaterialTheme.typography.titleMedium)
@@ -482,7 +495,8 @@ fun ImportPlaylistDialog(
                             Text(
                                 label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (active) FieldnoteColors.ShadowLight else FieldnoteColors.TextSecondary
+                                color = if (!active) FieldnoteColors.TextSecondary
+                                    else if (FieldnoteColors.IsVoid) FieldnoteColors.AccentInk else FieldnoteColors.ShadowLight
                             )
                         }
                     }
@@ -598,7 +612,7 @@ fun AddToPlaylistDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
-                    .clickable(enabled = false) {},
+                    .modalPlane().clickable(enabled = false) {},
                 cornerRadius = 24.dp
             ) {
                 Row(

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -28,12 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.fieldnote.music.core.theme.FieldnoteColors
 import com.fieldnote.music.core.theme.MonoFont
 import com.fieldnote.music.core.theme.SansFont
@@ -68,6 +71,8 @@ fun HomeScreen(
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onOpenQueue: () -> Unit,
     recommendationCards: @Composable () -> Unit,
     asciiImagePath: String? = null,
     asciiColumns: Int = 96
@@ -160,17 +165,23 @@ fun HomeScreen(
             return@Column
         }
 
+        val optical = opticalLibrary
+        val inset = if (optical) 23.dp else 18.dp
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
             state = libraryScroll,
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 112.dp)
+            contentPadding = PaddingValues(start = inset, end = inset, top = 10.dp, bottom = 112.dp)
         ) {
             item("deck") {
-                PlayerDeck(
-                    playbackState, asciiImagePath, asciiColumns,
-                    onOpen = { if (playbackState.currentTrack != null) onOpenPlayer() else beginSearch() },
-                    onToggle = onTogglePlayPause, onPrevious = onPrevious, onNext = onNext
-                )
+                val open = { if (playbackState.currentTrack != null) onOpenPlayer() else beginSearch() }
+                if (optical) {
+                    OpticalDeck(playbackState, open, onTogglePlayPause, onPrevious, onNext, onSeekTo, onOpenQueue)
+                } else {
+                    PlayerDeck(
+                        playbackState, asciiImagePath, asciiColumns, onOpen = open,
+                        onToggle = onTogglePlayPause, onPrevious = onPrevious, onNext = onNext
+                    )
+                }
             }
             item("recommendations") {
                 Spacer(Modifier.height(if (homeSoft) 18.dp else 8.dp))
@@ -223,12 +234,17 @@ private fun PlaylistEntry(pl: PlaylistSummary, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val thumb = if (homeId == "maximal") CircleShape else RoundedCornerShape(minOf(10.dp, homeRadius))
+        val optical = opticalLibrary
         Box(
-            Modifier.size(46.dp).clip(thumb).background(FieldnoteColors.SurfaceRaised)
+            if (optical) Modifier.size(24.dp)
+            else Modifier.size(46.dp).clip(thumb).background(FieldnoteColors.SurfaceRaised)
                 .border(1.dp, FieldnoteColors.BorderHairline, thumb),
             contentAlignment = Alignment.Center
         ) {
-            if (pl.isFavorites) {
+            if (optical) {
+                Icon(if (pl.isFavorites) Icons.Rounded.FavoriteBorder else Icons.Rounded.MusicNote,
+                    null, Modifier.size(21.dp), tint = FieldnoteColors.TextSecondary)
+            } else if (pl.isFavorites) {
                 Icon(Icons.Rounded.Favorite, null, Modifier.size(24.dp), tint = accent)
             } else {
                 Canvas(Modifier.fillMaxSize().padding(5.dp)) {
@@ -319,7 +335,14 @@ internal fun TrackRow(
             .padding(vertical = 10.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (isActive) {
+        val optical = opticalLibrary
+        if (optical && !track.coverUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = track.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.padding(end = 10.dp).size(36.dp)
+                    .background(FieldnoteColors.SurfaceRecessed)
+            )
+        } else if (isActive) {
             LedIndicator(
                 color = FieldnoteColors.AccentInk,
                 isActive = true,
@@ -342,7 +365,7 @@ internal fun TrackRow(
                 fontFamily = homeFont,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 14.sp,
-                color = FieldnoteColors.TextPrimary,
+                color = if (optical && isActive) FieldnoteColors.AccentInk else FieldnoteColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -356,7 +379,7 @@ internal fun TrackRow(
                     fontFamily = MonoFont,
                     fontSize = 9.sp,
                     color = FieldnoteColors.TextSecondary,
-                    modifier = Modifier
+                    modifier = if (optical) Modifier else Modifier
                         .border(0.8.dp, FieldnoteColors.BorderHairline, RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 )

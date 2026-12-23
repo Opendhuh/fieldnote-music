@@ -35,6 +35,8 @@ import coil.compose.AsyncImage
 import com.fieldnote.music.core.prefs.AppearanceConfig
 import com.fieldnote.music.core.prefs.AppearanceStore
 import com.fieldnote.music.core.prefs.ProgressStyle
+import com.fieldnote.music.core.prefs.UiFramework
+import com.fieldnote.music.core.theme.FieldnoteColors
 import com.fieldnote.music.core.theme.builtInImage
 
 private val panel = Color(0xFF121819)
@@ -57,12 +59,14 @@ internal fun DeskSettings(
     onOpenSettings: (() -> Unit)?,
     onOpenAscii: (() -> Unit)?
 ) {
+    val optical = appearance.framework == UiFramework.VOID_SHARDS
     // Dialog handles back/outside touches before the desk's back handler.
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val shape = RoundedCornerShape(20.dp)
+        val shape = RoundedCornerShape(if (optical) 0.dp else 20.dp)
         Column(
             Modifier.padding(16.dp).widthIn(max = 454.dp).fillMaxWidth()
-                .clip(shape).background(panel).border(1.dp, hairline, shape)
+                .clip(shape).background(if (optical) Color(0xEE030508) else panel)
+                .then(if (optical) Modifier else Modifier.border(1.dp, hairline, shape))
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 19.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
@@ -76,7 +80,7 @@ internal fun DeskSettings(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            ) options@{
                 DeskRow {
                     DeskOrientation.entries.forEach { direction ->
                         Option(direction.title, accent, orientation == direction) { onOrientation(direction) }
@@ -89,6 +93,25 @@ internal fun DeskSettings(
                     Option("保持常亮", accent, stayAwake, onClick = onWake)
                 }
                 Hint("轻触空白可收起或显示控件。屏幕方向与常亮只在本次桌搭生效。")
+                if (optical) {
+                    DeskSection("信息显示", "VOID SHARDS")
+                    DeskRow {
+                        Option("时钟", accent, appearance.voidDeskClock) {
+                            store.update { it.copy(voidDeskClock = !it.voidDeskClock) }
+                        }
+                        Option("显示秒数", accent, appearance.voidDeskSeconds) {
+                            store.update { it.copy(voidDeskSeconds = !it.voidDeskSeconds) }
+                        }
+                        Option("同步歌词", accent, appearance.voidDeskLyrics) {
+                            store.update { it.copy(voidDeskLyrics = !it.voidDeskLyrics) }
+                        }
+                    }
+                    Hint("CLEAN 可暂时只看玻璃与光幕。轻触屏幕或返回键恢复桌搭。")
+                    if (onOpenSettings != null) DeskRow {
+                        Option("完整设置 ↗", accent, onClick = onOpenSettings)
+                    }
+                    return@options
+                }
                 val selection = when (val path = appearance.asciiImagePath) {
                     null -> 0
                     else -> if (builtInImage(path) != null) path.last().digitToInt() + 1 else -1
@@ -165,6 +188,11 @@ private fun RowScope.Option(
     thumbnail: Int? = null,
     onClick: () -> Unit
 ) {
+    if (FieldnoteColors.IsVoid) {
+        HudKey(title, onClick, Modifier.weight(1f).semantics { if (checked != null) selected = checked },
+            text = title, tint = if (checked == true) accent else paper, active = checked == true, mono = false)
+        return
+    }
     val shape = RoundedCornerShape(8.dp)
     val on = checked == true
     Column(

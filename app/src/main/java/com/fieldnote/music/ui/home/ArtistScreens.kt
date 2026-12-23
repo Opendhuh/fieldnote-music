@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -15,11 +16,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -295,8 +301,46 @@ private fun ArtistProfile(
     }
 }
 
+private val shardPortrait = GenericShape { size, _ ->
+    moveTo(size.width * .2f, size.height * .05f)
+    lineTo(size.width, 0f)
+    lineTo(size.width * .9f, size.height * .74f)
+    lineTo(size.width * .21f, size.height * .98f)
+    lineTo(0f, size.height * .44f)
+    close()
+}
+
 @Composable
 private fun ArtistRow(person: Artist, onClick: (() -> Unit)? = null) {
+    val profile = opticalLibrary && onClick == null
+    if (profile) {
+        val panel = FieldnoteColors.SurfaceRaised
+        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.BottomStart) {
+            if (person.avatarUrl.isNotBlank()) AsyncImage(
+                model = person.avatarUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth(.74f).height(188.dp).align(Alignment.TopEnd)
+                    .clip(shardPortrait).drawWithCache {
+                        val fade = Brush.linearGradient(
+                            .17f to Color.Transparent, .82f to panel,
+                            start = Offset(size.width * .78f, 0f), end = Offset(size.width * .5f, size.height)
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(fade)
+                        }
+                    }
+            )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("ARTIST  /  " + person.source.tag, color = FieldnoteColors.AccentInk,
+                    fontSize = 10.sp, fontFamily = MonoFont, letterSpacing = 1.4.sp)
+                ArtistName(person, 27)
+                WorkCount(person)
+            }
+        }
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
@@ -316,32 +360,43 @@ private fun ArtistRow(person: Artist, onClick: (() -> Unit)? = null) {
             )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                person.name, fontWeight = FontWeight.Bold, color = FieldnoteColors.TextPrimary,
-                fontSize = if (onClick == null) 21.sp else 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-            if (person.alias.isNotBlank()) Text(
-                person.alias, color = FieldnoteColors.TextSecondary, fontSize = 12.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-            val detail = when {
-                person.artistId.isBlank() -> "按名称查找"
-                person.source == SourceType.LOCAL -> ""
-                else -> "ID " + person.artistId
-            }
-            Text(
-                listOf(person.source.artistLabel, detail).filter { it.isNotEmpty() }.joinToString(" · "),
-                color = FieldnoteColors.TextSecondary, fontSize = 11.sp, fontFamily = MonoFont,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
+            ArtistName(person, if (onClick == null) 21 else 16)
         }
-        person.workCount?.let { Text(
-            "$it " + if (person.source == SourceType.BILI) "投稿" else "曲",
-            color = FieldnoteColors.TextSecondary, fontSize = 12.sp
-        ) }
+        WorkCount(person)
         if (onClick != null) Icon(Icons.Rounded.ChevronRight, null, tint = FieldnoteColors.TextSecondary)
     }
     HorizontalDivider(color = FieldnoteColors.BorderHairline, thickness = .6.dp)
+}
+
+@Composable
+private fun ArtistName(person: Artist, size: Int) {
+    Text(
+        person.name, fontWeight = FontWeight.Bold, color = FieldnoteColors.TextPrimary,
+        fontSize = size.sp, lineHeight = if (opticalLibrary) (size + 6).sp else TextUnit.Unspecified,
+        maxLines = 2, overflow = TextOverflow.Ellipsis
+    )
+    if (person.alias.isNotBlank()) Text(
+        person.alias, color = FieldnoteColors.TextSecondary, fontSize = 12.sp,
+        maxLines = 2, overflow = TextOverflow.Ellipsis
+    )
+    val detail = when {
+        person.artistId.isBlank() -> "按名称查找"
+        person.source == SourceType.LOCAL -> ""
+        else -> "ID " + person.artistId
+    }
+    Text(
+        listOf(person.source.artistLabel, detail).filter { it.isNotEmpty() }.joinToString(" · "),
+        color = FieldnoteColors.TextSecondary, fontSize = 11.sp, fontFamily = MonoFont,
+        maxLines = 2, overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun WorkCount(person: Artist) {
+    person.workCount?.let { Text(
+        "$it " + if (person.source == SourceType.BILI) "投稿" else "曲",
+        color = FieldnoteColors.TextSecondary, fontSize = 12.sp
+    ) }
 }
 
 @Composable

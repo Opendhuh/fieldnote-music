@@ -4,6 +4,8 @@ import com.fieldnote.music.data.source.LyricLine
 import com.fieldnote.music.domain.model.LoopMode
 import com.fieldnote.music.domain.model.SourceType
 import com.fieldnote.music.domain.model.Track
+import com.fieldnote.music.ui.player.OpticalAction
+import com.fieldnote.music.ui.player.opticalAction
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -141,5 +143,19 @@ class PlaybackQueueTest {
         assertEquals(e, q.current?.track)
         assertEquals(d, q.skip().current?.track)
         assertEquals(songs[1], q.skip().skip().current?.track)
+    }
+
+    @Test fun newTitleMustNotControlAnOldMediaItemWhileResolving() {
+        val waiting = PlaybackUiState(order = base, currentTrack = songs.first(), isPlaying = true, isLoading = true)
+        assertFalse(PlaybackUiState().canSeek)
+        assertFalse(waiting.canSeek)
+        assertEquals(OpticalAction.WAIT, waiting.opticalAction)
+        val ready = waiting.copy(isLoading = false)
+        assertTrue(ready.canSeek)
+        assertEquals(OpticalAction.PAUSE, ready.opticalAction)
+        assertEquals(OpticalAction.PLAY, ready.copy(isPlaying = false).opticalAction)
+        val failure = ready.copy(errorMessage = "offline")
+        assertFalse(failure.canSeek)
+        assertEquals(OpticalAction.RETRY, failure.opticalAction)
     }
 }

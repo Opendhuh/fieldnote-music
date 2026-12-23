@@ -69,10 +69,11 @@ internal fun SearchHeader(
     onImportLocal: () -> Unit
 ) {
     val framework = FieldnoteColors.FrameworkId
+    val optical = opticalLibrary
     val heavy = framework == "brutal" || framework == "construct"
     val primary = FieldnoteColors.TextPrimary
     val accent = FieldnoteColors.AccentInk
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = if (optical) 23.dp else 18.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 49.dp), verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(30.dp, 25.dp)) {
                 if (framework == "construct") {
@@ -94,7 +95,7 @@ internal fun SearchHeader(
             Text(
                 "FIELDNOTE", Modifier.weight(1f).padding(start = 10.dp),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black,
-                fontSize = if (framework == "brutal") 22.sp else 17.sp,
+                fontSize = if (optical) 14.sp else if (framework == "brutal") 22.sp else 17.sp,
                 letterSpacing = if (framework == "brutal") (-1).sp else 2.7.sp,
                 color = if (framework in listOf("scope", "maximal")) accent else primary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -105,7 +106,7 @@ internal fun SearchHeader(
                 tint = if (expanded) accent else primary,
                 modifier = Modifier.size(48.dp).clickable(role = Role.Button, onClick = onToggle).padding(12.dp)
             )
-            Box(Modifier.size(1.dp, 19.dp).background(FieldnoteColors.BorderHairline))
+            if (!optical) Box(Modifier.size(1.dp, 19.dp).background(FieldnoteColors.BorderHairline))
             Row(
                 modifier = Modifier.heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClickLabel = "打开账号", onClick = onOpenAccounts)
@@ -113,14 +114,14 @@ internal fun SearchHeader(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("SRC", fontFamily = MonoFont, fontSize = 13.sp, letterSpacing = 1.sp,
+                Text("SRC", fontFamily = MonoFont, fontSize = if (optical) 10.sp else 13.sp, letterSpacing = 1.sp,
                     fontWeight = FontWeight.Bold, color = primary)
                 listOf(SourceType.BILI, SourceType.NCM, SourceType.QQ).forEach { source ->
-                    LedIndicator(isActive = authMap[source] == true, size = 6.dp)
+                    LedIndicator(isActive = authMap[source] == true, size = if (optical) 4.dp else 6.dp)
                 }
             }
         }
-        HorizontalDivider(
+        if (!optical) HorizontalDivider(
             thickness = if (heavy) 3.dp else 1.dp,
             color = if (heavy) primary else FieldnoteColors.BorderHairline
         )
@@ -141,7 +142,7 @@ internal fun SearchHeader(
                     modifier = if (sticker) Modifier.border(2.dp, primary).background(FieldnoteColors.AccentLime)
                         .padding(horizontal = 8.dp, vertical = 4.dp) else Modifier,
                     fontFamily = MonoFont, fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp, letterSpacing = 1.4.sp,
+                    fontSize = if (optical) 10.sp else 12.sp, letterSpacing = 1.4.sp,
                     color = if (sticker) FieldnoteColors.OnAccent else FieldnoteColors.TextSecondary
                 )
             }
@@ -180,7 +181,7 @@ internal fun SearchHeader(
                     listOf("歌曲", "歌手").forEachIndexed { index, label ->
                         val selected = artistMode == (index == 1)
                         Box(
-                            Modifier.weight(1f).heightIn(min = 40.dp)
+                            Modifier.weight(1f).heightIn(min = if (optical) 48.dp else 40.dp)
                                 .selectable(selected = selected, role = Role.Tab) { onArtistModeChange(index == 1) }
                         ) {
                             Text(label, modifier = Modifier.align(Alignment.Center),
@@ -188,7 +189,7 @@ internal fun SearchHeader(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 15.sp)
                             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                .height(if (selected) 3.dp else 1.dp)
+                                .height(if (selected && !optical) 3.dp else 1.dp)
                                 .background(if (selected) accent else FieldnoteColors.BorderHairline))
                         }
                     }
@@ -274,15 +275,17 @@ private fun SourceSelector(selectedFilter: SourceType?, onSelectFilter: (SourceT
         modifier = Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        val optical = opticalLibrary
         val shape = RoundedCornerShape(if (FieldnoteColors.FrameworkId in listOf("brutal", "construct")) 0.dp else 20.dp)
         searchSources.forEach { (source, label) ->
             val active = source == selectedFilter
+            val surface = if (optical) Modifier else Modifier
+                .clip(shape)
+                .background(if (active) FieldnoteColors.AccentLime else FieldnoteColors.SurfaceRaised)
+                .border(1.dp, if (active) FieldnoteColors.AccentLime else FieldnoteColors.BorderHairline, shape)
             Box(
-                modifier = Modifier.weight(1f).heightIn(min = 32.dp)
-                    .clip(shape)
-                    .background(if (active) FieldnoteColors.AccentLime else FieldnoteColors.SurfaceRaised)
-                    .border(1.dp, if (active) FieldnoteColors.AccentLime else FieldnoteColors.BorderHairline, shape)
-                    .selectable(selected = active, role = Role.RadioButton) { onSelectFilter(source) },
+                modifier = Modifier.weight(1f).heightIn(min = if (optical) 44.dp else 32.dp)
+                    .then(surface).selectable(selected = active, role = Role.RadioButton) { onSelectFilter(source) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -290,7 +293,11 @@ private fun SourceSelector(selectedFilter: SourceType?, onSelectFilter: (SourceT
                     fontFamily = SansFont,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 12.sp,
-                    color = if (active) FieldnoteColors.OnAccent else FieldnoteColors.TextSecondary,
+                    color = when {
+                        !active -> FieldnoteColors.TextSecondary
+                        optical -> FieldnoteColors.AccentInk
+                        else -> FieldnoteColors.OnAccent
+                    },
                     maxLines = 1
                 )
             }

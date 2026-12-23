@@ -63,7 +63,7 @@ fun QueueDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .55f))
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (Colors.IsVoid) .26f else .55f))
                 .clickable(onClick = onDismiss).clearAndSetSemantics {})
             val compact = maxHeight < 480.dp
             val radius = frameworkRadius(18.dp)
@@ -71,8 +71,8 @@ fun QueueDialog(
             Column(
                 Modifier.widthIn(max = 620.dp).fillMaxWidth()
                     .heightIn(max = if (compact) maxHeight else maxHeight * .9f)
-                    .clip(shape).background(Colors.OriginalCanvasBase)
-                    .border(1.dp, Colors.BorderHairline, shape)
+                    .clip(shape).background(if (Colors.IsVoid) Colors.OriginalCanvasBase.copy(.80f) else Colors.OriginalCanvasBase)
+                    .then(if (Colors.IsVoid) Modifier else Modifier.border(1.dp, Colors.BorderHairline, shape))
                     .pointerInput(Unit) {} // Empty panel space must not dismiss via the scrim.
                     .semantics { paneTitle = "播放目录" }
                     .padding(vertical = if (compact) 2.dp else 10.dp)
@@ -100,7 +100,7 @@ fun QueueDialog(
                     }
                     if (!compact) {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
-                            .background(Colors.SurfaceRaised, RoundedCornerShape(frameworkRadius(8.dp)))
+                            .background(if (Colors.IsVoid) Color.Transparent else Colors.SurfaceRaised, RoundedCornerShape(frameworkRadius(8.dp)))
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             val upcoming = state.currentIndex < 0
@@ -133,12 +133,13 @@ fun QueueDialog(
                     }
                     if (state.entries.isNotEmpty()) {
                         Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(frameworkRadius(8.dp)))
-                            .background(Colors.AccentLime).clickable(role = Role.Button, onClick = onNext),
+                            .background(if (Colors.IsVoid) Color.Transparent else Colors.AccentLime)
+                            .clickable(role = Role.Button, onClick = onNext),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             val start = state.currentIndex < 0
                             Icon(if (start) Icons.Rounded.PlayArrow else Icons.Rounded.SkipNext, null,
-                                Modifier.size(20.dp), tint = Colors.OnAccent)
-                            Text(if (start) "开始播放" else "下一首", color = Colors.OnAccent,
+                                Modifier.size(20.dp), tint = if (Colors.IsVoid) Colors.AccentInk else Colors.OnAccent)
+                            Text(if (start) "开始播放" else "下一首", color = if (Colors.IsVoid) Colors.AccentInk else Colors.OnAccent,
                                 style = MaterialTheme.typography.titleMedium)
                         }
                     }

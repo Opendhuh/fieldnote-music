@@ -33,7 +33,7 @@ class AppearanceTest {
 
     @Test fun everyFrameworkRemembersItsOwnOverrides() {
         val styles = UiFramework.entries
-        assertEquals(12, styles.map { it.id }.distinct().size)
+        assertEquals(13, styles.map { it.id }.distinct().size)
         val prefs = mutableMapOf<String, Any>()
         styles.forEachIndexed { i, f ->
             val custom = AppearanceConfig(f, progressStyle = ProgressStyle.entries[i % 6],
@@ -77,6 +77,22 @@ class AppearanceTest {
                 assertTrue(name, contrast(palette.textSecondary, surface) >= 4.5f)
                 assertTrue(name, contrast(palette.accentInk, surface) >= 4.5f)
             }
+        }
+    }
+
+    @Test fun auroraIsGlobalAndSwitchingVoidDoesNotOverwriteBackgroundOrDesk() {
+        assertTrue(AppearanceCodec.read(emptyMap<String, Any>()).miniAurora)
+        val prefs = mapOf("miniAurora" to false, "customBgPath" to "keep", "voidDeskSeconds" to true,
+            "voidDeskLyrics" to false, "reduceMotion" to true)
+        val original = AppearanceCodec.read(prefs)
+        val selected = original.withStyle(AppearanceConfig(UiFramework.VOID_SHARDS))
+        assertEquals("keep", selected.customBgPath)
+        assertTrue(selected.voidDeskSeconds && selected.reduceMotion)
+        assertFalse(selected.miniAurora || selected.voidDeskLyrics)
+        for (style in UiFramework.entries) {
+            val changed = selected.withStyle(AppearanceConfig(style))
+            assertFalse(changed.miniAurora)
+            assertEquals(original, changed.withStyle(original))
         }
     }
 }

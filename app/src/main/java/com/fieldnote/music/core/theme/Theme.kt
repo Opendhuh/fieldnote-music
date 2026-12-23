@@ -10,6 +10,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import coil.compose.AsyncImage
 import com.fieldnote.music.R
 import androidx.compose.ui.Modifier
@@ -32,13 +34,18 @@ fun FieldnoteTheme(
     appearance: AppearanceConfig = AppearanceConfig(),
     content: @Composable () -> Unit
 ) {
-    val reduce = appearance.reduceMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val animators = remember { mutableStateOf(android.animation.ValueAnimator.areAnimatorsEnabled()) }
+    LifecycleResumeEffect(Unit) {
+        animators.value = android.animation.ValueAnimator.areAnimatorsEnabled()
+        onPauseOrDispose { }
+    }
+    val reduce = appearance.reduceMotion || !animators.value
     remember(appearance.framework, appearance.themePreset, appearance.accentPreset, appearance.hapticEnabled, reduce) {
         FieldnoteColors.apply(appearance, reduce)
     }
 
     // 先记住当前主题原本的底色，用来做半透明遮罩，保证浅色/深色主题字都清晰
-    val hasCustomBg = !appearance.customBgPath.isNullOrBlank()
+    val hasCustomBg = !FieldnoteColors.IsVoid && !appearance.customBgPath.isNullOrBlank()
     FieldnoteColors.hasCustomBg = hasCustomBg
     val originalCanvas = FieldnoteColors.OriginalCanvasBase
     val scheme = if (FieldnoteColors.IsDark) {

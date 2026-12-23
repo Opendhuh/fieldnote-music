@@ -49,6 +49,8 @@ import com.fieldnote.music.domain.model.SourceType
 import com.fieldnote.music.domain.model.Track
 import com.fieldnote.music.player.PlaybackService
 import com.fieldnote.music.player.PlaybackUiState
+import com.fieldnote.music.ui.voidglass.*
+import com.fieldnote.music.core.ui.miniAurora
 import com.fieldnote.music.ui.accounts.AccountsScreen
 import com.fieldnote.music.ui.accounts.WebLoginDialog
 import com.fieldnote.music.ui.calendar.CalendarScreen
@@ -409,6 +411,20 @@ class MainActivity : ComponentActivity() {
                         else -> currentTab = MainTab.HOME
                     }
                 }
+                val optical = FieldnoteColors.IsVoid
+                if (optical) {
+                    val page = when {
+                        showDeskMode -> GlassPage.PLAYER
+                        showDiagnostics || diaryEditorRequest != null -> GlassPage.LIST
+                        showNowPlaying && playbackState.currentTrack != null -> GlassPage.PLAYER
+                        activePlaylist != null || recommendations.showDaily -> GlassPage.LIST
+                        currentTab == MainTab.HOME -> GlassPage.LIBRARY
+                        currentTab == MainTab.CALENDAR -> GlassPage.DATA
+                        else -> GlassPage.SETTINGS
+                    }
+                    GlassBackdrop(playbackState.currentTrack, playbackState.isPlaying, page, dao,
+                        obscured = showSplash || activeLoginSource != null)
+                }
                 when {
                     showDeskMode -> DeskModeScreen(
                         state = playbackState,
@@ -419,7 +435,9 @@ class MainActivity : ComponentActivity() {
                         onTogglePlayPause = { player.togglePlayPause() },
                         onPrevious = { player.playPrevious() },
                         onNext = { player.playNext() },
-                        onSeekTo = { player.seekTo(it) }
+                        onSeekTo = { player.seekTo(it) },
+                        onCycleLoop = { player.cycleLoopMode() },
+                        onOpenQueue = { showQueue = true }
                     )
 
                     showDiagnostics -> DiagnosticsScreen(onBack = { showDiagnostics = false })
@@ -611,6 +629,8 @@ class MainActivity : ComponentActivity() {
                                     onTogglePlayPause = { player.togglePlayPause() },
                                     onPrevious = { player.playPrevious() },
                                     onNext = { player.playNext() },
+                                    onSeekTo = { player.seekTo(it) },
+                                    onOpenQueue = { showQueue = true },
                                     asciiImagePath = appearance.asciiImagePath,
                                     asciiColumns = appearance.asciiColumns
                                 )
@@ -665,9 +685,9 @@ class MainActivity : ComponentActivity() {
                                     .background(
                                         androidx.compose.ui.graphics.Brush.verticalGradient(
                                             0.0f to androidx.compose.ui.graphics.Color.Transparent,
-                                            0.26f to FieldnoteColors.OriginalCanvasBase.copy(alpha = 0.88f),
-                                            0.55f to FieldnoteColors.OriginalCanvasBase,
-                                            1.0f to FieldnoteColors.OriginalCanvasBase
+                                            0.26f to FieldnoteColors.OriginalCanvasBase.copy(alpha = if (optical) .32f else .88f),
+                                            0.55f to FieldnoteColors.OriginalCanvasBase.copy(alpha = if (optical) .54f else 1f),
+                                            1.0f to FieldnoteColors.OriginalCanvasBase.copy(alpha = if (optical) .80f else 1f)
                                         )
                                     )
                                     .navigationBarsPadding()
@@ -678,6 +698,7 @@ class MainActivity : ComponentActivity() {
                                 if (currentTab != MainTab.HOME) {
                                     playbackState.currentTrack?.let { current ->
                                         GlobalMiniPlayer(
+                                            aurora = appearance.miniAurora,
                                             track = current,
                                             state = playbackState,
                                             onClick = { showNowPlaying = true },
@@ -701,6 +722,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+
+                if (optical) OpticalMarks()
 
                 artistTrack?.let { track ->
                     ArtistInfoSheet(
@@ -882,20 +905,23 @@ private fun PlaybackTheme(
     controls: QueueControls,
     content: @Composable () -> Unit
 ) {
-    CompositionLocalProvider(LocalTrackMenu provides controls.openMenu) {
+    val glassPulse = remember { GlassPulse() }
+    CompositionLocalProvider(LocalTrackMenu provides controls.openMenu, LocalGlassPulse provides glassPulse) {
         FieldnoteTheme(appearance = appearance, content = content)
     }
 }
 
 @Composable
 private fun GlobalMiniPlayer(
+    aurora: Boolean,
     track: Track,
     state: PlaybackUiState,
     onClick: () -> Unit,
     onTogglePlayPause: () -> Unit
 ) {
-    val (auroraPhase, auroraAlpha) = rememberAuroraState(state.isPlaying)
+    val miniShape = RoundedCornerShape(FieldnoteColors.Framework.radius.dp)
 
+    val auroraLayer = if (aurora) Modifier.miniAurora(state.isPlaying) else Modifier
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -905,8 +931,9 @@ private fun GlobalMiniPlayer(
                 elevation = 8.dp,
                 backgroundColor = FieldnoteColors.Charcoal
             )
-            .auroraCapsuleGlow(phase = auroraPhase, alpha = auroraAlpha, cornerRadius = FieldnoteColors.Framework.radius.dp)
-            .clip(RoundedCornerShape(FieldnoteColors.Framework.radius.dp))
+            .clip(miniShape)
+            .background(FieldnoteColors.Charcoal)
+            .then(auroraLayer)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically

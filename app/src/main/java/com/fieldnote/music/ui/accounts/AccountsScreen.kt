@@ -13,7 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -24,9 +29,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.fieldnote.music.core.theme.FieldnoteColors as C
+import com.fieldnote.music.core.theme.SansFont
 import com.fieldnote.music.domain.model.AccountState
 import com.fieldnote.music.domain.model.SourceType
 import com.fieldnote.music.ui.settings.*
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun AccountsScreen(
@@ -40,14 +49,14 @@ fun AccountsScreen(
     var selected by remember { mutableStateOf<AccountState?>(null) }
     var manual by remember { mutableStateOf<SourceType?>(null) }
     Column(
-        Modifier.fillMaxSize().background(C.CanvasBase).statusBarsPadding()
+        Modifier.fillMaxSize().background(C.CanvasBase).systemBarsPadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 170.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         SectionTitle("音源与账号", "SOURCES / " + accounts.size.toString().padStart(2, '0'))
         SettingsPanel {
             Row(
-                Modifier.fillMaxWidth().padding(18.dp),
+                Modifier.fillMaxWidth().padding(if (C.IsVoid) 6.dp else 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -55,14 +64,17 @@ fun AccountsScreen(
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             accounts.count { it.isLoggedIn }.toString().padStart(2, '0'),
-                            color = C.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 38.sp
+                            color = C.TextPrimary, fontWeight = FontWeight.Bold,
+                            fontFamily = if (C.IsVoid) SansFont else null,
+                            fontSize = if (C.IsVoid) 46.sp else 38.sp
                         )
                         Text(" / " + accounts.size.toString().padStart(2, '0'),
                             color = C.TextSecondary, fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(bottom = 6.dp))
                     }
                 }
-                Connections(accounts, Modifier.weight(1.2f).height(85.dp))
+                if (C.IsVoid) OpticalConnections(accounts, Modifier.weight(1.55f).height(127.dp))
+                else Connections(accounts, Modifier.weight(1.2f).height(85.dp))
             }
         }
         SettingsPanel("音源管理") {
@@ -75,14 +87,15 @@ fun AccountsScreen(
                 }
                 val state = if (source.isLoggedIn) "已保存登录凭证" else "未登录"
                 SettingLine(icon, source.source.displayName, "${source.source.tag}  ·  $state",
-                    suffix = if (source.isLoggedIn) "管理" else "登录") { selected = source }
+                    suffix = (if (source.isLoggedIn) "管理" else "登录") + if (C.IsVoid) " ↗" else ""
+                ) { selected = source }
             }
             if (accounts.isEmpty()) SettingHint("正在读取音源…", Modifier.padding(16.dp))
         }
         SettingsPanel("诊断与存储") {
             SettingLine(Icons.Rounded.Terminal, "运行日志",
                 if (errorLogCount > 0) "$errorLogCount 条报错" else "查看与导出诊断记录",
-                suffix = "打开日志", onClick = onOpenDiagnostics)
+                suffix = if (C.IsVoid) "查看 ↗" else "打开日志", onClick = onOpenDiagnostics)
             SettingsRule()
             CacheLine()
         }
@@ -172,6 +185,57 @@ private fun Connections(accounts: List<AccountState>, modifier: Modifier) {
             val x = width * (.7f + i * .046f)
             val bar = if (connected) size.height * level else 1.dp.toPx()
             drawLine(signal, Offset(x, center - bar), Offset(x, center + bar), 2.4.dp.toPx())
+        }
+    }
+}
+
+/** Match each trace to its account row, even when a credential is removed. */
+@Composable
+private fun OpticalConnections(accounts: List<AccountState>, modifier: Modifier) {
+    Canvas(modifier) {
+        val factor = minOf(size.width / 220f, size.height / 154f)
+        val origin = Offset(120f, 77f)
+        translate((size.width - 220f * factor) / 2, (size.height - 154f * factor) / 2) {
+            scale(factor, Offset.Zero) {
+                accounts.forEachIndexed { index, account ->
+                    val y = 77f + (index - accounts.lastIndex * .5f) * minOf(42f, 128f / accounts.size)
+                    val opacity = if (account.isLoggedIn) 1f else .21f
+                    drawCircle(Color(0xFF54C7FF), 5.5f, Offset(20f, y), alpha = opacity, style = Stroke(.65f))
+                    drawCircle(Color(0xFFCCF5FF), 1.6f, Offset(20f, y), alpha = opacity)
+                    repeat(6) { k ->
+                        val trace = Path().apply {
+                            moveTo(27f, y)
+                            cubicTo(64f + 6 * k, y, 62f + 5 * k, 77f, 113f, 77f)
+                        }
+                        drawPath(trace, Color(0xFF5AC6FF), style = Stroke(.72f),
+                            alpha = opacity * if (k == 0) .84f else .38f)
+                    }
+                }
+                drawCircle(Color(0xFFEAFAFF), 2.5f, origin)
+                drawCircle(Color(0xFFACF1FF), 7f, origin, style = Stroke(.8f))
+                repeat(10) { i ->
+                    val rx = 11f + i * 2f
+                    val ry = 11f + i * 3.2f
+                    rotate(i * 12f, origin) {
+                        drawOval(Color(0x2E74CAFF), origin - Offset(rx, ry), Size(rx * 2, ry * 2), style = Stroke(.5f))
+                    }
+                }
+                val active = accounts.any { it.isLoggedIn }
+                repeat(20) { i ->
+                    val x = 134f + i * 3.85f
+                    val r = if (active) 3f + abs(sin(i * .63f) * cos(i * .37f) * 35f) else 1f
+                    val tint = when {
+                        i < 6 -> Color(0xFFC6EBFF)
+                        i < 12 -> Color(0xFFFFB37C)
+                        else -> Color(0xFFFF6F37)
+                    }
+                    drawLine(tint, Offset(x, 77f - r), Offset(x, 77f + r), 1.8f)
+                }
+                for (point in listOf(Offset(20f, 12f), Offset(190f, 142f))) {
+                    drawLine(Color(0x87AAC3DD), point - Offset(5f, 0f), point + Offset(5f, 0f), .7f)
+                    drawLine(Color(0x87AAC3DD), point - Offset(0f, 5f), point + Offset(0f, 5f), .7f)
+                }
+            }
         }
     }
 }

@@ -26,6 +26,7 @@ internal fun frameworkRadius(requested: Dp): Dp =
     else minOf(requested, FieldnoteColors.Framework.radius.dp)
 
 private fun Modifier.printSurface(radius: Dp, background: Color, pressed: Boolean): Modifier {
+    if (FieldnoteColors.IsVoid) return this
     val style = FieldnoteColors.FrameworkId
     val ink = FieldnoteColors.BorderHairline
     val accent = FieldnoteColors.AccentInk

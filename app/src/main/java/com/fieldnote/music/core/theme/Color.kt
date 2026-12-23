@@ -37,7 +37,7 @@ object FieldnoteColors {
 
     var hasCustomBg by mutableStateOf(false)
     val OriginalCanvasBase: Color get() = palette.canvasBase
-    val CanvasBase: Color get() = if (hasCustomBg) Color.Transparent else palette.canvasBase
+    val CanvasBase: Color get() = if (hasCustomBg || IsVoid) Color.Transparent else palette.canvasBase
     val SurfaceRaised: Color get() = palette.surfaceRaised
     val SurfaceRecessed: Color get() = palette.surfaceRecessed
 
@@ -69,6 +69,7 @@ object FieldnoteColors {
 
     var Framework by mutableStateOf(UiFramework.GRAPHITE)
         private set
+    val IsVoid get() = Framework == UiFramework.VOID_SHARDS
     val FrameworkId get() = Framework.id
     var ReduceMotion by mutableStateOf(false)
         private set
@@ -78,7 +79,8 @@ object FieldnoteColors {
 
     fun apply(config: AppearanceConfig, reduceMotion: Boolean) {
         Framework = config.framework
-        palette = buildPalette(config.themePreset, config.accentPreset)
+        palette = if (IsVoid) buildPalette(Framework.theme, Framework.accent)
+            else buildPalette(config.themePreset, config.accentPreset)
         HapticEnabled = config.hapticEnabled
         ReduceMotion = reduceMotion
     }

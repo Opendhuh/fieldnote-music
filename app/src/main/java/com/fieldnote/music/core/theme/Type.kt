@@ -6,8 +6,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val MonoFont = FontFamily.Monospace
-val SansFont = FontFamily.SansSerif
+private val opticalMono = FontFamily(androidx.compose.ui.text.font.Font(com.fieldnote.music.R.font.jetbrains_mono))
+private val opticalSans = FontFamily(androidx.compose.ui.text.font.Font(com.fieldnote.music.R.font.space_grotesk))
+val MonoFont get() = if (FieldnoteColors.IsVoid) opticalMono else FontFamily.Monospace
+val SansFont get() = if (FieldnoteColors.IsVoid) opticalSans else FontFamily.SansSerif
 
 private val heading: FontFamily get() = when (FieldnoteColors.FrameworkId) {
     "night", "paper", "maximal" -> FontFamily.Serif

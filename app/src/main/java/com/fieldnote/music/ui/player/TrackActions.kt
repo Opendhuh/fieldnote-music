@@ -64,16 +64,17 @@ import kotlinx.coroutines.withContext
 private fun SongSheet(label: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
-            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .55f)).clickable(
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (Colors.IsVoid) .26f else .55f)).clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
                 onClick = onDismiss
             ).clearAndSetSemantics {})
             val radius = frameworkRadius(18.dp)
             Surface(
                 modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().semantics { paneTitle = label },
-                border = BorderStroke(1.dp, Colors.BorderHairline),
+                border = if (Colors.IsVoid) null else BorderStroke(1.dp, Colors.BorderHairline),
                 shape = RoundedCornerShape(topStart = radius, topEnd = radius),
-                color = Colors.OriginalCanvasBase, contentColor = Colors.TextPrimary,
+                color = if (Colors.IsVoid) Colors.OriginalCanvasBase.copy(.80f) else Colors.OriginalCanvasBase,
+                contentColor = Colors.TextPrimary,
                 content = content
             )
         }
@@ -213,7 +214,7 @@ internal fun QueuePickerDialog(
                     }
                     state.currentTrack?.let { playing ->
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)
-                            .background(Colors.SurfaceRaised, RoundedCornerShape(frameworkRadius(8.dp)))
+                            .background(if (Colors.IsVoid) Color.Transparent else Colors.SurfaceRaised, RoundedCornerShape(frameworkRadius(8.dp)))
                             .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.GraphicEq, null, Modifier.size(18.dp), tint = Colors.AccentInk)
                             val status = when {
@@ -245,10 +246,11 @@ internal fun QueuePickerDialog(
                         Text("查看队列", style = MaterialTheme.typography.titleMedium)
                     }
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(frameworkRadius(8.dp)))
-                        .background(Colors.AccentLime).clickable(role = Role.Button, onClick = onDismiss),
+                        .background(if (Colors.IsVoid) Color.Transparent else Colors.AccentLime)
+                            .clickable(role = Role.Button, onClick = onDismiss),
                         contentAlignment = Alignment.Center) {
                         Text(if (count > 0) "完成 · $count" else "完成",
-                            style = MaterialTheme.typography.titleMedium, color = Colors.OnAccent)
+                            style = MaterialTheme.typography.titleMedium, color = if (Colors.IsVoid) Colors.AccentInk else Colors.OnAccent)
                     }
                 }
             }
@@ -335,10 +337,10 @@ private fun PickerPlaylists(playlists: List<PlaylistSummary>, selectedId: Long?,
                 .selectable(selected = active, role = Role.Tab) { select(playlist.id) },
                 contentAlignment = Alignment.Center) {
                 Text(playlist.name, Modifier.background(
-                    if (active) Colors.AccentLime else Colors.SurfaceRaised,
+                    if (Colors.IsVoid) Color.Transparent else if (active) Colors.AccentLime else Colors.SurfaceRaised,
                     RoundedCornerShape(frameworkRadius(10.dp))
                 ).padding(horizontal = 10.dp, vertical = 6.dp),
-                    color = if (active) Colors.OnAccent else Colors.TextPrimary,
+                    color = if (active && Colors.IsVoid) Colors.AccentInk else if (active) Colors.OnAccent else Colors.TextPrimary,
                     fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

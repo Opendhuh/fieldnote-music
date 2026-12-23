@@ -10,12 +10,18 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.8.1 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.8.1/fieldnote-music-v0.8.1.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.1) · [上一版 v0.8.0](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.0)
+- **Android 10 及以上** · [下载 v0.8.2 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.8.2/fieldnote-music-v0.8.2.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.2) · [上一版 v0.8.1](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.1)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
+
+### v0.8.2 · 虚空碎忆与迷你播放栏极光
+
+- **第 13 套框架**　在「设置 → 切换框架 → 虚空碎忆」启用。最近听过的专辑封面会在碎玻璃里缓慢漂移。播放页和桌搭模式点 `CLEAN` 可收起控件，轻点画面恢复。
+- **迷你播放栏极光**　播放一首歌，切到日历、账号或设置即可看到。所有框架默认开启，可在「设置 → 系统与硬件」单独关闭。
+- **减弱动效**　暂停播放、开启系统省电或「减弱动效」时，玻璃和极光停止流动。详见[效果说明与验收方法](docs/android-void-shards.md)。
 
 ### v0.8.1 · 边听边插歌，长按拖动排序
 
@@ -41,11 +47,11 @@
 
 不同音源提供的简介、作品数量和播放权限会有差异。单个音源暂不可用时仍可浏览其余结果。旧歌单缺少歌手标识时会尝试按原曲目查询，无法确认时可以手动选择。
 
-[v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
+[v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
 
 ### 选择界面风格
 
-点「设置 → 配色与套装 → 风格框架」。可以为每套框架分别调整底板、强调色、封面、边框、歌词底纹和进度条。全局背景与 ASCII 选图跨框架共用。想重来时，可以撤销上一次风格调整或恢复当前框架默认值。
+点「设置 → 配色与套装 → 风格框架」。原有 12 套框架可分别调整底板、强调色、封面、边框、歌词底纹和进度条。虚空碎忆整套启用，暂时隐藏自选背景与 ASCII 图片。切回原框架后恢复原有设置。想重来时，可以撤销上一次风格调整或恢复当前框架默认值。
 
 | 方向 | 框架 | 主要特征 |
 | --- | --- | --- |
@@ -55,6 +61,7 @@
 | 实验器材 | 冰川实验室、复古示波器 | 透明光盘、双卷轴与示波曲线 |
 | 构成主义与极繁主义 | 红楔、繁花剧场 | 斜轴切歌、拱形舞台与花饰 |
 | 未来主义与粗野主义 | 光轨、粗印 | 环轨进度、粗边与分段切换 |
+| 光学 | 虚空碎忆 | 封面碎片、双向交替光幕与无框播放控件 |
 
 ### MK-I 曲库与双 UR 卡片
 

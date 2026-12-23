@@ -54,7 +54,7 @@ fun NeuButton(
     val pressed by interactionSource.collectIsPressedAsState()
 
     val down by animateFloatAsState(
-        if (pressed && !FieldnoteColors.ReduceMotion) 1f else 0f,
+        if (pressed && !FieldnoteColors.ReduceMotion && !FieldnoteColors.IsVoid) 1f else 0f,
         tween(FieldnoteColors.MotionMs), label = "keyTravel"
     )
     val surfaceModifier = when {

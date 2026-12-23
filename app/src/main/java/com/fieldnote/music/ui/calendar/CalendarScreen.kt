@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.fieldnote.music.core.theme.FieldnoteColors as Palette
+import com.fieldnote.music.core.theme.MonoFont
+import com.fieldnote.music.core.theme.SansFont
 import com.fieldnote.music.core.theme.neumorphicRaised
 import com.fieldnote.music.core.ui.formatMillis
 import com.fieldnote.music.data.local.dao.DiaryCalendarDao
@@ -121,16 +123,18 @@ fun CalendarScreen(
         remember { dao.observeDiariesByDate(keyDate) }.collectAsState(initial = null).value
     } else null
     val framework = Palette.FrameworkId
+    val optical = Palette.IsVoid
     val heading = when (framework) {
         "paper", "maximal", "night" -> FontFamily.Serif
         "scope", "future", "alloy" -> FontFamily.Monospace
-        else -> FontFamily.SansSerif
+        else -> SansFont
     }
     val corners = RoundedCornerShape(Palette.Framework.radius.dp)
     val signal = Palette.AccentInk
     val ink = Palette.TextPrimary
     val thickRule = framework == "construct" || framework == "brutal" || framework == "alloy"
     val writeKey = when (framework) {
+        "void_shards" -> Modifier
         "neu", "dark" -> Modifier.neumorphicRaised(Palette.Framework.radius.dp, 3.dp, 6.dp)
         "brutal" -> Modifier.drawBehind {
             drawRect(ink, topLeft = Offset(3.dp.toPx(), 3.dp.toPx()), size = size)
@@ -145,8 +149,8 @@ fun CalendarScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(Palette.CanvasBase).statusBarsPadding(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 156.dp)
+        modifier = Modifier.fillMaxSize().background(Palette.CanvasBase).systemBarsPadding(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 170.dp)
     ) {
         item("header") {
             Row(
@@ -154,7 +158,7 @@ fun CalendarScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("FIELDNOTE  /  CAL", color = Palette.AccentInk, fontFamily = FontFamily.Monospace,
+                    Text("FIELDNOTE  /  CAL", color = Palette.AccentInk, fontFamily = MonoFont,
                         fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
                     Text(if (framework == "maximal") "听歌日历 ✦" else "听歌日历",
                         color = Palette.TextPrimary, fontFamily = heading, fontWeight = FontWeight.Black, fontSize = 25.sp)
@@ -174,7 +178,7 @@ fun CalendarScreen(
                     Text("写日记", Modifier.padding(start = 6.dp), color = Palette.TextPrimary, fontSize = 14.sp)
                 }
             }
-            HorizontalDivider(
+            if (!optical) HorizontalDivider(
                 thickness = if (thickRule) 2.dp else 1.dp,
                 color = if (thickRule) ink else Palette.BorderHairline
             )
@@ -190,12 +194,21 @@ fun CalendarScreen(
                 Column(Modifier.weight(1f)) {
                     val fullYear = dates[start].year != dates[last].year
                     val end = if (fullYear) dates[last].toString().replace('-', '.') else dates[last].format(monthDay)
-                    Text(dates[start].toString().replace('-', '.') + " – " + end,
-                        fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-                        color = Palette.TextPrimary)
+                    val interval = dates[start].toString().replace('-', '.') + " – " + end
                     val count = days?.let { list -> (start..last).sumOf { list[it].plays.size } }
-                    Text(if (count == null) "读取记录中…" else "共播放 $count 次",
-                        color = Palette.TextSecondary, fontSize = 12.sp)
+                    if (optical) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(count?.let { String.format(Locale.US, "%,d", it) } ?: "—",
+                                color = ink, fontFamily = SansFont, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+                            Text(" 次播放", color = Palette.TextSecondary, fontSize = 12.sp)
+                        }
+                        Text(interval, fontSize = 11.sp, fontFamily = MonoFont, color = Palette.TextSecondary)
+                    } else {
+                        Text(interval, fontSize = 12.sp, fontFamily = MonoFont,
+                            fontWeight = FontWeight.Bold, color = Palette.TextPrimary)
+                        Text(if (count == null) "读取记录中…" else "共播放 $count 次",
+                            color = Palette.TextSecondary, fontSize = 12.sp)
+                    }
                 }
                 for (week in listOf(false,true)) {
                     val active = weekly == week
@@ -208,10 +221,12 @@ fun CalendarScreen(
                         }.heightIn(min = 48.dp).padding(start = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val tab = if (optical) Modifier.drawBehind {
+                            if (active) drawLine(signal, Offset(0f, size.height), Offset(size.width, size.height), 1f)
+                        } else Modifier.clip(corners).background(if (active) Palette.AccentLime else Palette.SurfaceRaised)
                         Text(if (week) "7 天" else "30 天",
-                            Modifier.clip(corners).background(if (active) Palette.AccentLime else Palette.SurfaceRaised)
-                                .padding(horizontal = 11.dp, vertical = 7.dp),
-                            color = if (active) Palette.OnAccent else Palette.TextSecondary,
+                            tab.padding(horizontal = 11.dp, vertical = 7.dp),
+                            color = if (!active) Palette.TextSecondary else if (optical) signal else Palette.OnAccent,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
@@ -229,7 +244,22 @@ fun CalendarScreen(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val brutal = framework == "brutal"
-                listOf("1 次", "2–3 次", "4 次以上", "日记").forEachIndexed { index, label ->
+                if (optical) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        OpticalHeat.entries.forEach { level ->
+                            if (level != OpticalHeat.EMPTY) Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size((2 * level.radius).dp).background(level.ink, CircleShape))
+                                Text(level.legend, Modifier.padding(start = 4.dp), fontSize = 10.sp,
+                                    fontFamily = MonoFont, color = Palette.TextSecondary)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(5.dp).rotate(45f).background(ink))
+                            Text("日记", Modifier.padding(start = 5.dp), fontSize = 10.sp, color = Palette.TextSecondary)
+                        }
+                    }
+                } else listOf("1 次", "2–3 次", "4 次以上", "日记").forEachIndexed { index, label ->
                     if (index == 3) Spacer(Modifier.weight(1f))
                     val marker = when (index) {
                         0 -> Modifier.size(5.dp).background(ink.copy(alpha = .55f), CircleShape)
@@ -345,7 +375,7 @@ fun CalendarScreen(
     if (showHelp) AlertDialog(
         onDismissRequest = { showHelp = false },
         title = { Text("如何读这张日历") },
-        text = { Text("横轴为日期，纵轴为小时，浅色小点表示没有播放。每格是这一小时的播放次数，菱形标记当天有日记。\n\n点按或拖动选择时段，点下方日期查看全天。也可以用左右箭头选日期，在时段菜单中选择小时。\n\n播放记录按当前时区（${window.zone.id}）显示，日记保留原日期。") },
+        text = { Text("横轴为日期，纵轴为小时，${if (optical) "暗色小点表示没有播放，橙色表示播放至少 9 次。" else "浅色小点表示没有播放。"}每格是这一小时的播放次数，菱形标记当天有日记。\n\n点按或拖动选择时段，点下方日期查看全天。也可以用左右箭头选日期，在时段菜单中选择小时。\n\n播放记录按当前时区（${window.zone.id}）显示，日记保留原日期。") },
         confirmButton = { TextButton(onClick = { showHelp = false }) { Text("知道了", color = Palette.AccentInk) } }
     )
 

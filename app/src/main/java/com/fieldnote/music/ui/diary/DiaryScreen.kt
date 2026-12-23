@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import com.fieldnote.music.core.theme.FieldnoteColors
@@ -40,6 +42,8 @@ fun DiaryScreen(
     onSave: (mood: String, content: String, quote: String?, quoteMs: Long?) -> Unit,
     onPlaySlice: (Long) -> Unit
 ) {
+    val optical = FieldnoteColors.IsVoid
+    val signal = FieldnoteColors.AccentInk
     val moods = listOf("深夜", "雨夜", "燃", "放空")
     var selectedMood by remember(existing) { mutableStateOf(existing?.moodTag ?: "深夜") }
     var content by remember(existing) { mutableStateOf(existing?.content.orEmpty()) }
@@ -52,6 +56,7 @@ fun DiaryScreen(
             .background(FieldnoteColors.CanvasBase)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .then(if (optical) Modifier.imePadding() else Modifier)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -73,13 +78,13 @@ fun DiaryScreen(
                 Text(
                     "保存",
                     style = MaterialTheme.typography.labelMedium,
-                    color = FieldnoteColors.ShadowLight,
+                    color = if (optical) signal else FieldnoteColors.ShadowLight,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
         }
 
-        NeuCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+        NeuCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(if (optical) 0.dp else 14.dp)) {
             Text(
                 text = existing?.linkedTitle ?: defaultTrackTitle ?: "未绑定歌曲（播放任意歌曲自动关联）",
                 style = MaterialTheme.typography.titleMedium
@@ -104,12 +109,15 @@ fun DiaryScreen(
                     onClick = { selectedMood = mood },
                     isCharcoal = active,
                     cornerRadius = 12.dp,
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    modifier = Modifier.weight(1f).height(if (optical) 44.dp else 34.dp).drawBehind {
+                        if (optical && active) drawLine(signal,
+                            Offset(0f, size.height), Offset(size.width, size.height), 1f)
+                    }
                 ) {
                     Text(
                         mood,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (active) FieldnoteColors.ShadowLight else FieldnoteColors.TextSecondary
+                        color = if (!active) FieldnoteColors.TextSecondary else if (optical) signal else FieldnoteColors.ShadowLight
                     )
                 }
             }
@@ -119,8 +127,8 @@ fun DiaryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .dotMatrixBackground(),
-            contentPadding = PaddingValues(18.dp)
+                .then(if (optical) Modifier else Modifier.dotMatrixBackground()),
+            contentPadding = PaddingValues(if (optical) 0.dp else 18.dp)
         ) {
             Text("ENTRY // ${dateKey.takeLast(2)}", style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.height(10.dp))

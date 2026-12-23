@@ -52,9 +52,13 @@ fun HolographicUrCards(
     onDaily: () -> Unit,
     onPulse: () -> Unit
 ) {
+    val dateCode = remember(date) { date.format(CardDate) }
+    if (opticalLibrary) {
+        OpticalRecommendations(dateCode, dailyCount, dailyLoading, pulseCount, pulseLoading, onDaily, onPulse)
+        return
+    }
     // One shared sensor. With reduced motion there is no listener or fallback animation.
     val tilt = if (Colors.ReduceMotion) null else rememberTiltState()
-    val dateCode = remember(date) { date.format(CardDate) }
     val gap = if (homeSoft) 17.dp else 11.dp
     Row(
         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),

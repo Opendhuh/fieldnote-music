@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fieldnote.music.FieldnoteApp
 import com.fieldnote.music.core.prefs.AppearanceConfig
+import com.fieldnote.music.core.prefs.UiFramework
 import com.fieldnote.music.core.theme.FieldnoteColors
 import com.fieldnote.music.core.theme.MonoFont
 import com.fieldnote.music.core.theme.readableOn
@@ -71,6 +72,8 @@ fun DeskModeScreen(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onCycleLoop: () -> Unit,
+    onOpenQueue: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
     onOpenAscii: (() -> Unit)? = null
 ) {
@@ -88,6 +91,28 @@ fun DeskModeScreen(
 
     DeskWindow(fullScreen, stayAwake, orientation)
     BackHandler { if (settings) settings = false else onExit() }
+    if (settings) {
+        DeskSettings(
+            appearance = appearance, store = app.appearanceStore, accent = accent,
+            orientation = orientation, stayAwake = stayAwake,
+            onOrientation = { settings = false; orientation = it },
+            onWake = { stayAwake = !stayAwake }, onClose = { settings = false },
+            onOpenSettings = onOpenSettings?.let { open -> { onExit(); open() } },
+            onOpenAscii = onOpenAscii?.let { open -> { onExit(); open() } }
+        )
+    }
+
+    if (appearance.framework == UiFramework.VOID_SHARDS) {
+        VoidDesk(
+            state = state, appearance = appearance, controls = controls, fullScreen = fullScreen,
+            onControls = { controls = !controls }, onFullscreen = { fullScreen = !fullScreen },
+            onSettings = { settings = true }, onExit = onExit,
+            onTogglePlayPause = onTogglePlayPause, onPrevious = onPrevious, onNext = onNext,
+            onCycleLoop = onCycleLoop, onOpenQueue = onOpenQueue, onSeekTo = onSeekTo
+        )
+        return
+    }
+
     val image = rememberAsciiBitmap(appearance.asciiImagePath)
     BoxWithConstraints(Modifier.fillMaxSize().background(deskDark)) {
         val wide = deskWide(maxWidth.value, maxHeight.value)
@@ -205,17 +230,6 @@ fun DeskModeScreen(
                 }
             }
         }
-    }
-
-    if (settings) {
-        DeskSettings(
-            appearance = appearance, store = app.appearanceStore, accent = accent,
-            orientation = orientation, stayAwake = stayAwake,
-            onOrientation = { settings = false; orientation = it },
-            onWake = { stayAwake = !stayAwake }, onClose = { settings = false },
-            onOpenSettings = onOpenSettings?.let { open -> { onExit(); open() } },
-            onOpenAscii = onOpenAscii?.let { open -> { onExit(); open() } }
-        )
     }
 }
 

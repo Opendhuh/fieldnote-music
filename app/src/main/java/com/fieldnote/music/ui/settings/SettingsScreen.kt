@@ -51,7 +51,7 @@ private enum class Page(val title: String, val tag: String, val aliases: String 
     PROGRESS("进度条模块", "PROGRESS", "波形 卡尺 示波器 星轨"),
     DATA("数据与日志", "DATA", "备份 导出 导入 恢复 JSON 日记 迁移 还原"),
     LOGS("运行与报错日志", "LOGS", "日志终端 诊断 错误 复制 调试"),
-    SYSTEM("系统与硬件", "SYSTEM", "启动 触感 震动 减弱动效 动画 自动换源 电池 后台 加速 镜像 更新 版本 缓存"),
+    SYSTEM("系统与硬件", "SYSTEM", "极光 迷你播放栏 播放信息栏 启动 触感 震动 减弱动效 动画 自动换源 电池 后台 加速 镜像 更新 版本 缓存"),
     DESK("桌搭模式", "DESK", "时钟 横屏")
 }
 
@@ -68,6 +68,7 @@ fun SettingsScreen(
 ) {
     val app = LocalContext.current.applicationContext as FieldnoteApp
     val store = app.appearanceStore
+    val optical = C.IsVoid
     val undoAvailable by store.canUndo.collectAsState()
     val holder = rememberSaveableStateHolder()
     var path by rememberSaveable(openAscii) { mutableStateOf(if (openAscii) "ROOT/ASCII" else "ROOT") }
@@ -77,7 +78,9 @@ fun SettingsScreen(
     fun go(to: Page) {
         searchOpen = false
         when (to) {
-            Page.DESK -> onOpenDeskMode()
+            Page.DESK -> if (optical) {
+                if (page != Page.DESK) path += "/DESK"
+            } else onOpenDeskMode()
             Page.LOGS -> onOpenDiagnostics()
             else -> if (page != to) {
                 val parts = path.split('/')
@@ -87,7 +90,7 @@ fun SettingsScreen(
         }
     }
     BackHandler(enabled = page != Page.ROOT && !searchOpen) { back() }
-    Column(Modifier.fillMaxSize().background(C.CanvasBase).statusBarsPadding().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().background(C.CanvasBase).systemBarsPadding().padding(horizontal = 18.dp)) {
         SectionTitle(page.title, page.tag, if (page == Page.ROOT) null else ::back) {
             IconButton(onClick = { searchOpen = true }) {
                 Icon(Icons.Rounded.Search, "搜索设置", tint = C.TextPrimary)
@@ -98,16 +101,30 @@ fun SettingsScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 178.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                when (page) {
+                // The optical surface, art and ruler are one preset, not interchangeable modules.
+                if (optical && page in setOf(Page.BASE, Page.ACCENT, Page.WALL, Page.ASCII, Page.VIEW, Page.PROGRESS)) {
+                    SettingsPanel("虚空碎忆") {
+                        SettingHint(when (page) {
+                            Page.PROGRESS -> "轻点或拖动冷暖标尺跳转。切歌时只有光点、刻线和画面四角随碎片微颤，文字保持静止。"
+                            Page.VIEW -> "碎片取自当前和最近听过的专辑，最多展示 12 张封面。没有封面时显示冷暖抽象底色。"
+                            else -> "冷暖光幕、激光标尺和无框 HUD 随框架一起启用。切换其他框架可继续使用原有微调。"
+                        })
+                        SettingLine(Icons.Rounded.Dashboard, "切换框架", "保留各框架的外观偏好") { go(Page.KITS) }
+                        SettingLine(Icons.Rounded.PlayArrow, "查看播放界面", "轻触玻璃，或点 CLEAN 收起控件") { onOpenPlayer() }
+                        if (page == Page.VIEW) {
+                            SettingLine(Icons.Rounded.MusicNote, "同步歌词", "查看当前歌曲的歌词") { onOpenLyrics() }
+                        }
+                    }
+                } else when (page) {
                     Page.ROOT -> {
                         FrameworkBanner(appearance) { go(Page.KITS) }
                         SettingsPanel("外观定制") {
-                            SettingLine(Icons.Rounded.Palette, Page.THEME.title, "底板、强调色、背景图与 ASCII 视效") { go(Page.THEME) }
+                            SettingLine(Icons.Rounded.Palette, Page.THEME.title, if (optical) "虚空碎忆 · 光学界面" else "底板、强调色、背景图与 ASCII 视效") { go(Page.THEME) }
                             SettingsRule()
-                            SettingLine(Icons.Rounded.Album, Page.VIEW.title, "边框材质、封面形态与歌词底纹") { go(Page.VIEW) }
+                            SettingLine(Icons.Rounded.Album, Page.VIEW.title, if (optical) "最近听过 · 专辑碎片" else "边框材质、封面形态与歌词底纹") { go(Page.VIEW) }
                             SettingsRule()
                             SettingLine(Icons.Rounded.GraphicEq, Page.PROGRESS.title,
-                                if (appearance.followProgress) "跟随框架 · 可选 ${ProgressStyle.entries.size} 种形态" else appearance.progressStyle.label
+                                if (optical) "冷暖激光标尺" else if (appearance.followProgress) "跟随框架 · 可选 ${ProgressStyle.entries.size} 种形态" else appearance.progressStyle.label
                             ) { go(Page.PROGRESS) }
                             SettingsRule()
                             SettingLine(Icons.Rounded.DesktopWindows, Page.DESK.title, "全屏时钟、实时歌词与播放控制") { go(Page.DESK) }
@@ -120,26 +137,30 @@ fun SettingsScreen(
                     }
                     Page.THEME -> {
                         FrameworkBanner(appearance) { go(Page.KITS) }
-                        SettingsPanel("配色") {
-                            SettingLine(Icons.Rounded.Dashboard, Page.BASE.title, appearance.themePreset.label) { go(Page.BASE) }
-                            SettingsRule()
-                            SettingLine(Icons.Rounded.Palette, Page.ACCENT.title, appearance.accentPreset.label) { go(Page.ACCENT) }
-                        }
-                        SettingsPanel("图像") {
-                            SettingLine(Icons.Rounded.Image, Page.WALL.title, imageTitle(appearance.customBgPath, "默认底板")) { go(Page.WALL) }
-                            SettingsRule()
-                            SettingLine(Icons.Rounded.Terminal, "屏幕视效 · ASCII",
-                                imageTitle(appearance.asciiImagePath, "默认草浪") + " · ${appearance.asciiColumns} 列"
-                            ) { go(Page.ASCII) }
+                        if (optical) {
+                            SettingHint("27 块玻璃在 48 秒内缓缓漂移一周，冰青与熔橙每 16 秒交替。切回其他框架时恢复原有配色、背景图与封面样式。")
+                        } else {
+                            SettingsPanel("配色") {
+                                SettingLine(Icons.Rounded.Dashboard, Page.BASE.title, appearance.themePreset.label) { go(Page.BASE) }
+                                SettingsRule()
+                                SettingLine(Icons.Rounded.Palette, Page.ACCENT.title, appearance.accentPreset.label) { go(Page.ACCENT) }
+                            }
+                            SettingsPanel("图像") {
+                                SettingLine(Icons.Rounded.Image, Page.WALL.title, imageTitle(appearance.customBgPath, "默认底板")) { go(Page.WALL) }
+                                SettingsRule()
+                                SettingLine(Icons.Rounded.Terminal, "屏幕视效 · ASCII",
+                                    imageTitle(appearance.asciiImagePath, "默认草浪") + " · ${appearance.asciiColumns} 列"
+                                ) { go(Page.ASCII) }
+                            }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SettingButton("恢复框架默认", Modifier.weight(1f)) { store.resetFramework() }
                             SettingButton("撤销上次修改", Modifier.weight(1f), enabled = undoAvailable) { store.undo() }
                         }
-                        SettingHint("各套框架分别保留微调。背景图与 ASCII 图片由所有框架共用。")
+                        SettingHint("各框架分别保留微调。自选背景图和 ASCII 图片在虚空碎忆中暂时隐藏。")
                     }
                     Page.KITS -> {
-                        SettingHint("轻点切换整套界面风格。可以在「配色与套装」继续微调。")
+                        SettingHint("轻点切换整套界面风格。虚空碎忆随框架整体启用，原有偏好会保留。")
                         SettingsGrid(UiFramework.entries) { item ->
                             FrameworkTile(item, appearance.framework == item) { store.selectFramework(item) }
                         }
@@ -148,7 +169,7 @@ fun SettingsScreen(
                     Page.BASE -> {
                         val follow = appearance.themePreset == appearance.framework.theme
                         RestoreChoice(appearance.framework.theme.label, follow) { onUpdateAppearance { it.copy(themePreset = it.framework.theme) } }
-                        SettingsGrid(ThemePreset.entries) { base ->
+                        SettingsGrid(ThemePreset.entries.filterNot { it == ThemePreset.VOID_SHARDS }) { base ->
                             Choice(base.label, appearance.themePreset == base, {
                                 onUpdateAppearance { it.copy(themePreset = base) }
                             }) {
@@ -163,7 +184,7 @@ fun SettingsScreen(
                     Page.ACCENT -> {
                         val follow = appearance.accentPreset == appearance.framework.accent
                         RestoreChoice(appearance.framework.accent.label, follow) { onUpdateAppearance { it.copy(accentPreset = it.framework.accent) } }
-                        SettingsGrid(AccentPreset.entries) { shade ->
+                        SettingsGrid(AccentPreset.entries.filterNot { it == AccentPreset.VOID_SHARDS }) { shade ->
                             Choice(shade.label, appearance.accentPreset == shade, {
                                 onUpdateAppearance { it.copy(accentPreset = shade) }
                             }) { Box(Modifier.size(25.dp).background(Color(shade.hex), RoundedCornerShape(50))) }
@@ -174,7 +195,23 @@ fun SettingsScreen(
                     Page.DATA -> DataPanel(errorLogCount, onOpenDiagnostics)
                     Page.SYSTEM -> SystemPanel(appearance, onUpdateAppearance)
                     Page.WALL, Page.ASCII -> ImagePanel(page == Page.ASCII, appearance, onUpdateAppearance, onOpenDeskMode)
-                    Page.DESK, Page.LOGS -> Unit
+                    Page.DESK -> {
+                        SettingsPanel("信息显示") {
+                            SettingLine(Icons.Rounded.Schedule, "全屏时钟", "跟随本地时间", checked = appearance.voidDeskClock) {
+                                onUpdateAppearance { it.copy(voidDeskClock = !it.voidDeskClock) }
+                            }
+                            if (appearance.voidDeskClock) {
+                                SettingLine(Icons.Rounded.Schedule, "显示秒数", "", checked = appearance.voidDeskSeconds) {
+                                    onUpdateAppearance { it.copy(voidDeskSeconds = !it.voidDeskSeconds) }
+                                }
+                            }
+                            SettingLine(Icons.Rounded.MusicNote, "同步歌词", "", checked = appearance.voidDeskLyrics) {
+                                onUpdateAppearance { it.copy(voidDeskLyrics = !it.voidDeskLyrics) }
+                            }
+                        }
+                        SettingButton("打开桌搭", Modifier.fillMaxWidth(), onClick = onOpenDeskMode)
+                    }
+                    Page.LOGS -> Unit
                 }
             }
         }
@@ -287,7 +324,9 @@ private fun FrameworkBanner(a: AppearanceConfig, onClick: () -> Unit) {
                 SettingHint(if (changes > 0) "已微调 $changes 项" else f.description)
                 Text("切换框架  ↗", color = C.AccentInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
-            Canvas(Modifier.size(108.dp)) {
+            if (C.IsVoid) {
+                Canvas(Modifier.size(108.dp)) { prismMark() }
+            } else Canvas(Modifier.size(108.dp)) {
                 val r = size.minDimension / 2
                 drawCircle(C.SurfaceRecessed)
                 repeat(11) { i ->
@@ -357,6 +396,7 @@ private fun FrameworkMark(f: UiFramework) {
             drawCircle(base, 2 * u, xy(x, y))
         }
         when (f) {
+            UiFramework.VOID_SHARDS -> prismMark()
             UiFramework.GRAPHITE -> {
                 box(panel, 5, 5, 44, 44)
                 for (x in listOf(4, 43)) for (y in listOf(4, 48)) box(ink, x, y, 7, 2)
@@ -451,4 +491,26 @@ private fun FrameworkMark(f: UiFramework) {
             }
         }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.prismMark() {
+    val u = size.minDimension / 100f
+    val ice = Color(0xFF5CE1FF)
+    val warm = Color(0xFFFF823A)
+    val core = Offset(44*u, 51*u)
+    val outline = listOf(Offset(10*u, 48*u), Offset(63*u, 8*u), Offset(86*u, 68*u), Offset(36*u, 88*u))
+    for (i in outline.indices) {
+        val a = outline[i]
+        val b = outline[(i + 1) % outline.size]
+        val color = if (i < 2) ice else warm
+        val face = Path().apply { moveTo(core.x, core.y); lineTo(a.x,a.y); lineTo(b.x,b.y); close() }
+        drawPath(face, color.copy(alpha = if (i % 2 == 0) .25f else .08f))
+        drawPath(face, color.copy(alpha = .8f), style = Stroke(.66f*u))
+    }
+    drawLine(ice, Offset(0f, 58*u), core, 1.1f*u)
+    repeat(5) { i ->
+        drawLine(androidx.compose.ui.graphics.lerp(ice, warm, i / 4f),
+            core, Offset(99*u, (35 + i * 6)*u), .65f*u)
+    }
+    drawCircle(Color.White, 1.6f*u, core)
 }

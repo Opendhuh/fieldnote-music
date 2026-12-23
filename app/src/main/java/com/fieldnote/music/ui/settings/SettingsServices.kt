@@ -164,6 +164,10 @@ internal fun SystemPanel(a: AppearanceConfig, change: ChangeAppearance) {
             change { it.copy(hapticEnabled = !it.hapticEnabled) }
         }
         SettingsRule()
+        SettingLine(Icons.Rounded.GraphicEq, "迷你播放栏极光", "适用于所有框架，暂停或省电时停止流动。", checked = a.miniAurora) {
+            change { it.copy(miniAurora = !it.miniAurora) }
+        }
+        SettingsRule()
         SettingLine(Icons.Rounded.MotionPhotosOff, "减弱动效",
             if (!a.reduceMotion && C.ReduceMotion) "系统已关闭动画。" else "减少转场与持续动画。", checked = a.reduceMotion) {
             change { it.copy(reduceMotion = !it.reduceMotion) }
@@ -181,25 +185,29 @@ internal fun SystemPanel(a: AppearanceConfig, change: ChangeAppearance) {
         }
     }
     SettingsPanel("版本与维护") {
-        SettingLine(Icons.Rounded.Speed, "下载加速", "通过第三方镜像获取安装包。", checked = mirror) { mirror = !mirror }
-        SettingsRule()
-        SettingLine(Icons.Rounded.SystemUpdate, "应用版本与在线更新", "v$current  ·  Android 正式版",
-            suffix = if (checking) "检查中…" else "检查更新") {
-            if (!checking) {
-                checking = true
-                scope.launch {
-                    try {
-                        when (val result = UpdateManager.checkForUpdate(context)) {
-                            is UpdateCheckResult.HasUpdate -> pending = result.release
-                            is UpdateCheckResult.UpToDate -> notify("当前已是最新版本（v$current）")
-                            is UpdateCheckResult.Error -> notify(result.message)
+        if (context.packageName.endsWith(".voidpreview")) {
+            SettingHint("独立体验版 · 与正式版数据分开。请在正式版中检查正式更新。", Modifier.padding(14.dp))
+        } else {
+            SettingLine(Icons.Rounded.Speed, "下载加速", "通过第三方镜像获取安装包。", checked = mirror) { mirror = !mirror }
+            SettingsRule()
+            SettingLine(Icons.Rounded.SystemUpdate, "应用版本与在线更新", "v$current  ·  Android 正式版",
+                suffix = if (checking) "检查中…" else "检查更新") {
+                if (!checking) {
+                    checking = true
+                    scope.launch {
+                        try {
+                            when (val result = UpdateManager.checkForUpdate(context)) {
+                                is UpdateCheckResult.HasUpdate -> pending = result.release
+                                is UpdateCheckResult.UpToDate -> notify("当前已是最新版本（v$current）")
+                                is UpdateCheckResult.Error -> notify(result.message)
+                            }
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            notify("检查更新失败，请稍后重试")
+                        } finally {
+                            checking = false
                         }
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (_: Exception) {
-                        notify("检查更新失败，请稍后重试")
-                    } finally {
-                        checking = false
                     }
                 }
             }

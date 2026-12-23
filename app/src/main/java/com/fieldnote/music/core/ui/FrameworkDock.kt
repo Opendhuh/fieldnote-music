@@ -40,6 +40,7 @@ internal fun FrameworkDock(labels: List<String>, selected: Int, onSelect: (Int) 
     val select by rememberUpdatedState(onSelect)
     val feedback = LocalHapticFeedback.current
     val id = C.FrameworkId
+    val optical = C.IsVoid
     val shape = RoundedCornerShape(C.Framework.radius.coerceAtMost(18).dp)
     val tabShape = RoundedCornerShape((C.Framework.radius - 3).coerceIn(0, 14).dp)
     val neu = id == "neu" || id == "dark"
@@ -59,7 +60,9 @@ internal fun FrameworkDock(labels: List<String>, selected: Int, onSelect: (Int) 
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().heightIn(min = 58.dp)
-            .then(if (neu) Modifier.neumorphicPressed(18.dp) else Modifier.background(C.SurfaceRaised, shape)
+            .then(if (optical) Modifier.drawBehind {
+                drawLine(C.BorderHairline, Offset.Zero, Offset(this.size.width, 0f), 1f)
+            } else if (neu) Modifier.neumorphicPressed(18.dp) else Modifier.background(C.SurfaceRaised, shape)
                 .border(if (id == "brutal") 2.dp else 1.dp, C.BorderHairline, shape))
             .padding(4.dp)
             .pointerInput(size) {
@@ -81,6 +84,10 @@ internal fun FrameworkDock(labels: List<String>, selected: Int, onSelect: (Int) 
         val step = maxWidth / size
         Box(Modifier.matchParentSize()) {
             val thumb = when {
+                optical -> Modifier.drawBehind {
+                    drawLine(Brush.horizontalGradient(listOf(Color(0xFF1EA8FF), Color(0xFFFF5A14))),
+                        Offset(this.size.width * .19f, 0f), Offset(this.size.width * .81f, 0f), 1.dp.toPx())
+                }
                 neu -> Modifier.neumorphicRaised(14.dp, 3.dp, 5.dp)
                 solid -> Modifier.background(C.AccentLime, tabShape)
                 else -> Modifier.clip(tabShape).background(C.AccentLime.copy(alpha = .12f)).drawBehind {
@@ -104,6 +111,7 @@ internal fun FrameworkDock(labels: List<String>, selected: Int, onSelect: (Int) 
                 val active = index == preview
                 val color = when {
                     !active -> C.TextSecondary
+                    optical -> C.TextPrimary
                     solid -> C.OnAccent
                     else -> C.AccentInk
                 }
@@ -116,7 +124,7 @@ internal fun FrameworkDock(labels: List<String>, selected: Int, onSelect: (Int) 
                     Text(title, color = color, fontSize = 13.sp, maxLines = 1,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                     Text(listOf("LIB", "CAL", "SRC", "SET")[index], fontSize = 10.sp,
-                        fontFamily = MonoFont, color = color, maxLines = 1)
+                        fontFamily = MonoFont, color = if (optical && active) C.AccentInk else color, maxLines = 1)
                 }
             }
         }

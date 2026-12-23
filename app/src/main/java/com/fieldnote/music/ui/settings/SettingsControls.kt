@@ -24,13 +24,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fieldnote.music.FieldnoteApp
 import com.fieldnote.music.core.theme.FieldnoteColors as C
 import com.fieldnote.music.core.theme.neumorphicRaised
+import com.fieldnote.music.core.theme.MonoFont
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,7 +58,7 @@ internal fun SectionTitle(
             title, color = C.TextPrimary, style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
-        Text(code, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = C.TextSecondary)
+        Text(code, fontFamily = MonoFont, fontSize = 11.sp, color = C.TextSecondary)
         action?.invoke()
     }
 }
@@ -130,6 +130,10 @@ internal fun SettingLine(
             if (desc.isNotBlank()) SettingHint(desc)
         }
         when {
+            checked != null && C.IsVoid -> Text(
+                if (checked) "ON" else "OFF", fontFamily = MonoFont, fontSize = 12.sp,
+                letterSpacing = 1.4.sp, color = if (checked) C.AccentInk else C.TextSecondary
+            )
             checked != null -> Switch(
                 checked, onCheckedChange = null, colors = SwitchDefaults.colors(
                     checkedTrackColor = settingsAccent,
@@ -156,14 +160,20 @@ internal fun SettingButton(
     val shape = RoundedCornerShape(settingsRadius.coerceAtMost(14.dp))
     val fill = if (active) settingsAccent else C.SurfaceRaised
     Box(
-        modifier.clip(shape).background(fill).border(1.dp, if (active) fill else C.BorderHairline, shape)
+        modifier.then(if (C.IsVoid) Modifier else Modifier.clip(shape)
+            .background(fill).border(1.dp, if (active) fill else C.BorderHairline, shape))
             .clickable(enabled = enabled, role = Role.Button, onClick = tactileAction(onClick))
             .heightIn(min = 48.dp).padding(8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            color = if (!enabled) C.TextTertiary else if (active) C.OnAccent else C.TextPrimary
+            color = when {
+                !enabled -> C.TextTertiary
+                active && C.IsVoid -> C.AccentInk
+                active -> C.OnAccent
+                else -> C.TextPrimary
+            }
         )
     }
 }

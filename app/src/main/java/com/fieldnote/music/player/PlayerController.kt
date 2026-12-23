@@ -43,6 +43,8 @@ data class PlaybackUiState(
     val entries get() = order.entries
     val currentIndex get() = order.currentIndex
     val queue get() = order.tracks
+    // The controller still holds the old MediaItem until resolution of the new stream completes.
+    val canSeek get() = currentTrack != null && !isLoading && errorMessage == null
 
     fun currentLyricLine(): LyricLine? {
         if (lyrics.isEmpty()) return null
@@ -364,6 +366,7 @@ class PlayerController(
 
     fun togglePlayPause() {
         val state = _state.value
+        if (state.isLoading) return
         if (state.currentTrack == null && state.entries.isNotEmpty()) return playNext()
         if (state.errorMessage != null) state.order.current?.let { return playEntry(it.id) }
         mediaController?.let { if (it.isPlaying) it.pause() else it.play() }
@@ -371,8 +374,11 @@ class PlayerController(
     }
 
     fun seekTo(ms: Long) {
-        mediaController?.seekTo(ms)
-        _state.value = _state.value.copy(positionMs = ms)
+        val state = _state.value
+        if (!state.canSeek) return
+        val position = ms.coerceIn(0L, state.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+        mediaController?.seekTo(position)
+        _state.value = _state.value.copy(positionMs = position)
         pushWidgetUpdate(force = true)
     }
 

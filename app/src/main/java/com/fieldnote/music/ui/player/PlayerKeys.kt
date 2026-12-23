@@ -58,7 +58,6 @@ import kotlin.math.sin
 internal fun PlayerHeader(track: Track, playing: Boolean, back: () -> Unit, queue: () -> Unit) {
     val id = Colors.FrameworkId
     var choosing by remember { mutableStateOf(false) }
-    val app = LocalContext.current.applicationContext as FieldnoteApp
     val label = Colors.Framework.label
     val status = if (playing) "正在播放" else "已暂停"
     val trim = when (id) {
@@ -101,35 +100,41 @@ internal fun PlayerHeader(track: Track, playing: Boolean, back: () -> Unit, queu
             Text("$status · ${track.source.tag} / ${track.qualityTag}", fontFamily = FontFamily.Monospace,
                 color = if (id == "brutal") Color.Black else Colors.TextSecondary, fontSize = 10.sp,
                 lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            DropdownMenu(
-                expanded = choosing, onDismissRequest = { choosing = false },
-                modifier = Modifier.widthIn(min = 211.dp).heightIn(max = 396.dp),
-                containerColor = Colors.SurfaceRaised
-            ) {
-                UiFramework.entries.forEach { item ->
-                    val active = item == Colors.Framework
-                    DropdownMenuItem(
-                        text = { Text(item.label, color = Colors.TextPrimary,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal) },
-                        leadingIcon = {
-                            Box(Modifier.size(24.dp).background(Color(item.theme.previewBgHex))
-                                .border(1.dp, Colors.BorderHairline), contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(12.dp).background(Color(item.accent.hex)))
-                            }
-                        },
-                        trailingIcon = {
-                            if (active) Icon(Icons.Rounded.Check, "已选中", tint = Colors.AccentInk)
-                        },
-                        onClick = {
-                            choosing = false
-                            if (!active) app.appearanceStore.selectFramework(item)
-                        }
-                    )
-                }
-            }
+            PlayerFrameworkMenu(choosing) { choosing = false }
         }
         PlayerKey("播放目录", Modifier.size(48.dp), queue, small = true) {
             Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = ink)
+        }
+    }
+}
+
+@Composable
+internal fun PlayerFrameworkMenu(choosing: Boolean, dismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as FieldnoteApp
+    DropdownMenu(
+        expanded = choosing, onDismissRequest = dismiss,
+        modifier = Modifier.widthIn(min = 211.dp).heightIn(max = 396.dp),
+        containerColor = Colors.SurfaceRaised
+    ) {
+        UiFramework.entries.forEach { item ->
+            val active = item == Colors.Framework
+            DropdownMenuItem(
+                text = { Text(item.label, color = Colors.TextPrimary,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal) },
+                leadingIcon = {
+                    Box(Modifier.size(24.dp).background(Color(item.theme.previewBgHex))
+                        .border(1.dp, Colors.BorderHairline), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(12.dp).background(Color(item.accent.hex)))
+                    }
+                },
+                trailingIcon = {
+                    if (active) Icon(Icons.Rounded.Check, "已选中", tint = Colors.AccentInk)
+                },
+                onClick = {
+                    dismiss()
+                    if (!active) app.appearanceStore.selectFramework(item)
+                }
+            )
         }
     }
 }

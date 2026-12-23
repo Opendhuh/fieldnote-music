@@ -28,7 +28,11 @@ data class AppearanceConfig(
     val asciiImagePath: String? = null,
     val asciiColumns: Int = 96,
     val reduceMotion: Boolean = false,
-    val deskTint: Boolean = false
+    val deskTint: Boolean = false,
+    val miniAurora: Boolean = true,
+    val voidDeskClock: Boolean = true,
+    val voidDeskSeconds: Boolean = false,
+    val voidDeskLyrics: Boolean = true
 ) {
     internal fun normalized() = copy(
         progressStyle = if (followProgress) framework.progress else progressStyle,
@@ -76,6 +80,10 @@ internal object AppearanceCodec {
             asciiColumns = map["asciiColumns"] as? Int ?: 96,
             reduceMotion = map["reduceMotion"] == true,
             deskTint = map["deskTint"] == true,
+            miniAurora = map["miniAurora"] != false,
+            voidDeskClock = map["voidDeskClock"] != false,
+            voidDeskSeconds = map["voidDeskSeconds"] == true,
+            voidDeskLyrics = map["voidDeskLyrics"] != false,
             autoFallbackToBili = map["autoFallbackToBili"] != false,
             hapticEnabled = map["hapticEnabled"] != false,
             showSplashScreen = map["showSplashScreen"] != false
@@ -155,6 +163,10 @@ class AppearanceStore(context: Context) {
             .putBoolean("showSplashScreen", next.showSplashScreen)
             .putBoolean("reduceMotion", next.reduceMotion)
             .putBoolean("deskTint", next.deskTint)
+            .putBoolean("miniAurora", next.miniAurora)
+            .putBoolean("voidDeskClock", next.voidDeskClock)
+            .putBoolean("voidDeskSeconds", next.voidDeskSeconds)
+            .putBoolean("voidDeskLyrics", next.voidDeskLyrics)
             .putString("customBgPath", next.customBgPath)
             .putFloat("customBgBlur", next.customBgBlur)
             .putFloat("customBgDim", next.customBgDim)

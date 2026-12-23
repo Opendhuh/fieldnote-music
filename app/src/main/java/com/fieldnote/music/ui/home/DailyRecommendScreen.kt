@@ -42,6 +42,7 @@ internal fun DailyRecommendScreen(
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
+    val optical = opticalLibrary
     BackHandler(onBack = onBack)
     Column(
         Modifier.fillMaxSize().background(FieldnoteColors.CanvasBase)
@@ -66,6 +67,7 @@ internal fun DailyRecommendScreen(
                     fontSize = 21.sp, color = FieldnoteColors.TextPrimary
                 )
             }
+            if (optical) OpticalOrbit(true, FieldnoteColors.AccentInk, Modifier.size(56.dp, 48.dp))
             TactileKey(onClick = onRefresh, modifier = Modifier.size(42.dp)) {
                 if (refreshing) {
                     CircularProgressIndicator(Modifier.size(19.dp), color = FieldnoteColors.TextPrimary, strokeWidth = 2.dp)
@@ -76,10 +78,10 @@ internal fun DailyRecommendScreen(
         }
         TactileKey(
             onClick = { onPlay(0) }, modifier = Modifier.fillMaxWidth().height(48.dp),
-            backgroundColor = Mk1ScreenBlack, cornerRadius = 12.dp
+            backgroundColor = if (optical) Color.Transparent else Mk1ScreenBlack, cornerRadius = 12.dp
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFFC6FF00))
+                Icon(Icons.Rounded.PlayArrow, null, tint = if (optical) FieldnoteColors.AccentInk else Color(0xFFC6FF00))
                 Text("播放全部 · ${tracks.size} 首", color = Color.White, fontFamily = SansFont, fontSize = 14.sp)
             }
         }

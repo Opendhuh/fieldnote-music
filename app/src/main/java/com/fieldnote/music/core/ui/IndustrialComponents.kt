@@ -48,6 +48,10 @@ fun HardwarePanel(
     borderColor: Color = FieldnoteColors.BorderHairline,
     content: @Composable BoxScope.() -> Unit
 ) {
+    if (FieldnoteColors.IsVoid) {
+        Box(modifier, content = content)
+        return
+    }
     val shape = RoundedCornerShape(com.fieldnote.music.core.theme.frameworkRadius(cornerRadius))
     Box(
         modifier = modifier
@@ -93,6 +97,16 @@ fun TactileKey(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
+    if (FieldnoteColors.IsVoid) {
+        Box(modifier.clickable(interactionSource, indication = null) {
+            if (FieldnoteColors.HapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }.drawBehind {
+            if (isPressed) drawLine(FieldnoteColors.AccentInk, Offset(0f, size.height - 1f),
+                Offset(size.width, size.height - 1f), 1f)
+        }, content = content)
+        return
+    }
     val pressOffset by animateDpAsState(
         targetValue = if (isPressed && !FieldnoteColors.ReduceMotion) 2.dp else 0.dp,
         animationSpec = spring(stiffness = Spring.StiffnessHigh),

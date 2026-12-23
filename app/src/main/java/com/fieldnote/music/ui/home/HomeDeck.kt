@@ -103,7 +103,7 @@ internal fun Modifier.homeAction(
     val haptic = LocalHapticFeedback.current
     val poster = homeId == "brutal"
     val mechanical = homeId == "alloy" || homeId == "scope"
-    val animate = !Colors.ReduceMotion
+    val animate = !Colors.ReduceMotion && !opticalLibrary
     val depth = animateFloatAsState(
         if (pressed && animate) 1f else 0f,
         tween(if (pressed) 65 else Colors.MotionMs),

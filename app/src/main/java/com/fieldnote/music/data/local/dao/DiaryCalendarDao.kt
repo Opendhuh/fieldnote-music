@@ -42,6 +42,11 @@ interface DiaryCalendarDao {
     @Query("SELECT * FROM play_history ORDER BY playedAtMillis DESC LIMIT 500")
     suspend fun getAllHistoryOnce(): List<PlayHistoryEntity>
 
+    // Fetch only artwork. A repeated play should not evict a distinct album.
+    @Query("""SELECT coverUrl FROM play_history WHERE coverUrl != ''
+        GROUP BY coverUrl ORDER BY MAX(playedAtMillis) DESC, MAX(id) DESC LIMIT 12""")
+    fun observeRecentCovers(): Flow<List<String>>
+
     @Query("SELECT * FROM diary_entries ORDER BY updatedAtMillis DESC")
     suspend fun getAllDiariesOnce(): List<DiaryEntryEntity>
 }

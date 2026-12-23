@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fieldnote.music.core.prefs.AppearanceConfig
+import com.fieldnote.music.core.prefs.UiFramework
 import com.fieldnote.music.core.theme.FieldnoteColors as Colors
 import com.fieldnote.music.core.theme.lyricPatternBackground
 import com.fieldnote.music.core.ui.WaveformBar
@@ -67,6 +68,19 @@ fun NowPlayingScreen(
     val toggle = { lyrics = !lyrics }
     val active = remember(state.lyrics, state.positionMs) {
         state.lyrics.indexOfLast { it.timeMs <= state.positionMs + 300L }
+    }
+    if (appearance.framework == UiFramework.VOID_SHARDS) {
+        VoidPlayer(
+            state = state, track = track, lyrics = lyrics, active = active,
+            favorite = track.id in favoriteTrackIds,
+            onToggleLyrics = toggle, onBack = onBack,
+            onTogglePlayPause = onTogglePlayPause, onPrevious = onPrevious, onNext = onNext,
+            onCycleLoop = onCycleLoop, onOpenQueue = onOpenQueue,
+            onSeekTo = onSeekTo, onFastForward15s = onFastForward15s,
+            onOpenDeskMode = onOpenDeskMode, onToggleFavorite = { onToggleFavorite(track) },
+            onOpenArtist = { onOpenArtist(track) }
+        )
+        return
     }
     var scrubbing by remember(track.id) { mutableStateOf<Float?>(null) }
     val progress = scrubbing ?: if (state.durationMs > 0)
