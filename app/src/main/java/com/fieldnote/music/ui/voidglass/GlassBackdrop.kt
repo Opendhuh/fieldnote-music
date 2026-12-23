@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Scale
@@ -104,10 +105,18 @@ internal fun GlassBackdrop(
         }, modifier = Modifier.fillMaxSize(), onRelease = { it.dispose(); view = null },
             update = {
                 it.onSlow = { slow = true }
-                it.update(images, animate, impulse)
+                it.update(images, animate, impulse, coast = !playing && track != null && !quiet && !slow)
             }
         )
-        if (animate && view != null) GravityTilt(view!!)
+        view?.let { texture ->
+            // Do not rely on the playback flag changing: paused and reduced-motion
+            // surfaces also need a fresh, correctly sized frame on every resume.
+            LifecycleResumeEffect(texture) {
+                texture.restoreWindow()
+                onPauseOrDispose { }
+            }
+            if (animate) GravityTilt(texture)
+        }
     }
 
     val scrim = remember(page) {

@@ -58,12 +58,20 @@ class GlassMotionTest {
         assertEquals(1f, clock.quality, 0f)
     }
 
-    @Test fun persistentSlowRenderingScalesBeforeFreezing() {
+    @Test fun slowRenderingThinsTheExistingStarFieldBeforeScalingThenFreezing() {
         val clock = GlassClock()
+        assertEquals(924, clock.particles)
         repeat(41) { clock.frame(it * 50_000_000L) }
-        assertTrue(clock.quality < 1f)
+        assertEquals(396, clock.particles)
+        assertEquals(1f, clock.quality, 0f)
         assertFalse(clock.frozen)
-        for (i in 41..130) clock.frame(i * 50_000_000L)
+        for (i in 41..82) clock.frame(i * 50_000_000L)
+        assertEquals(.78f, clock.quality, 1e-5f)
+        assertFalse(clock.frozen)
+        for (i in 83..123) clock.frame(i * 50_000_000L)
+        assertEquals(.6084f, clock.quality, 1e-5f)
+        assertFalse(clock.frozen)
+        for (i in 124..171) clock.frame(i * 50_000_000L)
         assertTrue(clock.frozen)
         val frozenTime = clock.elapsedMs
         clock.frame(50_000_000_000L)
@@ -78,5 +86,30 @@ class GlassMotionTest {
         assertTrue(coverKeys(null, listOf("  ")).isEmpty())
         val urls = (1..20).map { "cover-$it" }
         assertEquals(listOf("now") + urls.take(11), coverKeys(" now ", listOf("now", "", "cover-1") + urls))
+    }
+
+    @Test fun pauseGlidesToRestAtSamePhaseAcrossRefreshRates() {
+        for (fps in listOf(30, 60, 90, 120)) {
+            val clock = GlassClock()
+            clock.resetTiming(easePause = true)
+            var n = 0
+            while (clock.coasting && n < fps) clock.frame(n++ * 1_000_000_000L / fps)
+            assertFalse(clock.coasting)
+            assertEquals(140.0, clock.elapsedMs, .0001)
+            assertEquals(924, clock.particles)
+        }
+    }
+
+    @Test fun backgroundOrReducedMotionCancelsPauseGlideImmediately() {
+        val clock = GlassClock()
+        clock.resetTiming(easePause = true)
+        clock.frame(0)
+        clock.frame(16_666_666)
+        assertTrue(clock.coasting)
+        val stop = clock.elapsedMs
+        clock.resetTiming()
+        assertFalse(clock.coasting)
+        clock.frame(10_000_000_000)
+        assertEquals(stop, clock.elapsedMs, 0.0)
     }
 }

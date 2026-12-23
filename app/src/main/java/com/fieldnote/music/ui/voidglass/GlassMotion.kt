@@ -19,25 +19,48 @@ internal data class Impulse(val start: Long = -1L, val strength: Float = 0f) {
     }
 }
 
-/** The GL clock advances only while visible. Scale down first, freeze only under sustained load. */
-internal class GlassClock {
-    var elapsedMs = 0.0
+/** Lower star density before reducing resolution. Freeze only under sustained load. */
+internal class GlassClock(initialMs: Double = 0.0) {
+    // TextureView snapshots the phase on the UI thread before replacing a surface.
+    @Volatile var elapsedMs = initialMs
         private set
     var quality = 1f
         private set
     var frozen = false
         private set
+    // stardust.vert groups 8 distant stars, a splinter and 24 dust grains.
+    var particles = 28 * 33
+        private set
+    private var coastMs = 0.0
+    val coasting get() = coastMs > 0.0
     private var last = -1L
     private var pressure = 0
-    fun resetTiming() { last = -1; pressure = 0; frozen = false }
+    fun resetTiming(easePause: Boolean = false) {
+        last = -1
+        pressure = 0
+        frozen = false
+        coastMs = if (easePause) 280.0 else 0.0
+    }
     fun frame(ns: Long) {
         if (frozen) return
         val dt = if (last < 0) 0.0 else (ns - last).coerceAtLeast(0L) / 1e6
         last = ns
-        elapsedMs = (elapsedMs + dt.coerceAtMost(80.0)) % PrismMesh.PERIOD_MS
+        val step = dt.coerceAtMost(80.0)
+        if (coasting) {
+            // Integrate linearly falling speed so the stopping distance is independent of refresh rate.
+            val next = (coastMs - step).coerceAtLeast(0.0)
+            elapsedMs = (elapsedMs + (coastMs * coastMs - next * next) / 560.0) % PrismMesh.PERIOD_MS
+            coastMs = next
+            return
+        }
+        elapsedMs = (elapsedMs + step) % PrismMesh.PERIOD_MS
         pressure = (pressure + if (dt > 35) 2 else -1).coerceAtLeast(0)
         if (pressure >= 80) {
-            if (quality > .65f) quality *= .78f else frozen = true
+            when {
+                particles > 12 * 33 -> particles = 12 * 33
+                quality > .65f -> quality *= .78f
+                else -> frozen = true
+            }
             last = -1
             pressure = 0
         }

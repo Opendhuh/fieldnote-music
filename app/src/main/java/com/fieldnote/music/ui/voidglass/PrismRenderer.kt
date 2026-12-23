@@ -24,6 +24,12 @@ internal class PrismRenderer(context: Context) {
     private var base = 0
     private var shards = 0
     private var prism = 0
+    private var dust = 0
+    private var dustClock = -1
+    private var dustField = -1
+    private var dustTilt = -1
+    var dustError: String? = null
+        private set
     private var baseClock = -1
     private var shardClock = -1
     private var prismClock = -1
@@ -62,6 +68,19 @@ internal class PrismRenderer(context: Context) {
             GL.glUniform1i(uniform(shards, "uImages"), 0)
             GL.glUseProgram(prism)
             GL.glUniform1i(uniform(prism, "uScene"), 1)
+
+            // A vendor compiler rejecting the optional particle shader must not
+            // disable the existing glass. Keep the two core passes usable.
+            try {
+                dust = link(vertex + source("stardust.vert"), fragment + source("stardust.frag"))
+                dustClock = uniform(dust, "uClock")
+                dustField = uniform(dust, "uField")
+                dustTilt = uniform(dust, "uTilt")
+            } catch (error: Exception) {
+                if (dust != 0) GL.glDeleteProgram(dust)
+                dust = 0
+                dustError = error.message?.take(180) ?: error.javaClass.simpleName
+            }
 
             initGeometry()
             GL.glGenTextures(2, textures, 0)
@@ -235,8 +254,9 @@ internal class PrismRenderer(context: Context) {
     fun draw(
         width: Int, height: Int, density: Float, elapsedMs: Double,
         kick: Float, flash: Float, tiltX: Float, tiltY: Float,
+        outputWidth: Int, outputHeight: Int, particleCount: Int,
     ) {
-        if (width <= 0 || height <= 0) return
+        if (width <= 0 || height <= 0 || outputWidth <= 0 || outputHeight <= 0) return
         check(shards != 0)
         if (layerCount == 0) setCovers(emptyList())
         ensureTarget(width, height)
@@ -251,8 +271,17 @@ internal class PrismRenderer(context: Context) {
         GL.glUseProgram(base)
         GL.glUniform4f(baseClock, phase, 0f, 0f, 0f)
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
-        GL.glUseProgram(shards)
         GL.glEnable(GL.GL_BLEND)
+        if (dust != 0 && particleCount > 0) {
+            GL.glUseProgram(dust)
+            GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE)
+            GL.glUniform4f(dustClock, phase, width.toFloat() / height, kick.coerceIn(-1f, 1f), brightness)
+            GL.glUniform3f(dustField, width.toFloat(), height.toFloat(), density.coerceAtLeast(.25f))
+            GL.glUniform2f(dustTilt, tiltX, tiltY)
+            GL.glDrawArraysInstanced(GL.GL_TRIANGLE_STRIP, 0, 4, particleCount)
+            GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        }
+        GL.glUseProgram(shards)
         GL.glBindVertexArray(vertexArray[0])
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glBindTexture(ARRAY, textures[0])
@@ -265,6 +294,9 @@ internal class PrismRenderer(context: Context) {
 
         // Pass 2: bend the whole scene, including silhouettes, before Android draws any text.
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
+        // A viewport survives framebuffer changes. After task switching Android can
+        // replace the window buffer with a full-size one even if the FBO is unchanged.
+        GL.glViewport(0, 0, outputWidth, outputHeight)
         GL.glDisable(GL.GL_BLEND)
         GL.glUseProgram(prism)
         GL.glActiveTexture(GL.GL_TEXTURE1)
@@ -280,6 +312,8 @@ internal class PrismRenderer(context: Context) {
         GL.glDeleteFramebuffers(1, framebuffer, 0)
         GL.glDeleteVertexArrays(1, vertexArray, 0)
         GL.glDeleteBuffers(1, vertexBuffer, 0)
+        if (dust != 0) GL.glDeleteProgram(dust)
+        dust = 0
         if (base != 0) GL.glDeleteProgram(base)
         if (shards != 0) GL.glDeleteProgram(shards)
         if (prism != 0) GL.glDeleteProgram(prism)

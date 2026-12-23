@@ -10,8 +10,7 @@ import android.os.HandlerThread
 import android.util.Log
 import android.view.Choreographer
 import android.view.TextureView
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
+import com.fieldnote.music.core.log.FieldnoteLogger
 
 /** A TextureView keeps the GPU passes behind Compose, even in Android's dialog/edge-to-edge windows.
  * EGL and all GL resources belong to a dedicated thread; no per-frame state reaches composition. */
@@ -19,6 +18,7 @@ internal class GlassTexture(context: Context) : TextureView(context), TextureVie
     private var worker: RenderLoop? = null
     private var covers: List<Bitmap> = emptyList()
     private var animate = false
+    private var easePause = false
     private var impulse = Impulse()
     private var disposed = false
     private var clock = GlassClock()
@@ -31,12 +31,23 @@ internal class GlassTexture(context: Context) : TextureView(context), TextureVie
         surfaceTextureListener = this
     }
 
-    fun update(images: List<Bitmap>, moving: Boolean, pulse: Impulse) {
-        if (covers === images && moving == animate && pulse == impulse) return
+    fun update(images: List<Bitmap>, moving: Boolean, pulse: Impulse, coast: Boolean) {
+        if (covers === images && moving == animate && pulse == impulse && coast == easePause) return
         covers = images
         animate = moving
+        easePause = coast
         impulse = pulse
-        worker?.update(images, moving, pulse)
+        worker?.update(images, moving, pulse, coast)
+    }
+
+    // Focus changes can occur without a lifecycle or layout change, e.g. in split screen.
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) restoreWindow()
+    }
+
+    fun restoreWindow() {
+        if (!disposed && width > 0 && height > 0) worker?.resize(width, height)
     }
 
     fun tilt(x: Float, y: Float) {
@@ -50,7 +61,7 @@ internal class GlassTexture(context: Context) : TextureView(context), TextureVie
         renderer.fail = { post { if (worker === renderer) onFailure() } }
         renderer.slow = { post { if (worker === renderer) onSlow() } }
         renderer.resize(width, height)
-        renderer.update(covers, animate, impulse)
+        renderer.update(covers, animate, impulse, easePause)
     }
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
@@ -63,7 +74,7 @@ internal class GlassTexture(context: Context) : TextureView(context), TextureVie
         val previous = worker ?: return true
         worker = null
         previous.stop(releaseTexture = true)
-        clock = GlassClock()
+        clock = GlassClock(clock.elapsedMs)
         // The worker releases the texture after the last possible swap, never while it is in use.
         return false
     }
@@ -96,11 +107,15 @@ private class RenderLoop(
     private var failed = false
     @Volatile private var closing = false
     private var impulse = Impulse()
-    private var width = 0
-    private var height = 0
-    private var w = 0
-    private var h = 0
-    private var scale = 1f
+    private val viewport = GlassViewport()
+    private val measured = IntArray(2)
+    private var retryPending = false
+    private val retry = Runnable {
+        retryPending = false
+        schedule()
+    }
+    private var mismatchReported = false
+    private var lastWarning = -1L
     @Volatile var targetX = 0f
     @Volatile var targetY = 0f
     private var x = 0f
@@ -125,49 +140,74 @@ private class RenderLoop(
         check(context != E.EGL_NO_CONTEXT)
         surface = E.eglCreateWindowSurface(display, format, texture, intArrayOf(E.EGL_NONE), 0)
         check(surface != E.EGL_NO_SURFACE && E.eglMakeCurrent(display, surface, surface, context))
-        renderer = PrismRenderer(app)
+        renderer = PrismRenderer(app).also { scene ->
+            scene.dustError?.let { FieldnoteLogger.w("GLASS", "星尘着色器不可用，保留玻璃 · $it") }
+        }
         upload = true
     }
 
     fun resize(newWidth: Int, newHeight: Int) {
         handler.post {
-            width = newWidth
-            height = newHeight
+            viewport.window(newWidth, newHeight)
+            cancelRetry()
             schedule()
         }
     }
 
-    fun update(covers: List<Bitmap>, animated: Boolean, pulse: Impulse) {
+    fun update(covers: List<Bitmap>, animated: Boolean, pulse: Impulse, easePause: Boolean) {
         handler.post {
             if (images !== covers) {
                 images = covers
                 upload = true
             }
-            if (running != animated) clock.resetTiming()
+            if (running != animated || (clock.coasting && !easePause)) {
+                clock.resetTiming(easePause && running && !animated && !clock.frozen)
+            }
             running = animated
             impulse = if (running) pulse else Impulse()
             schedule()
         }
     }
 
+    private fun cancelRetry() {
+        if (!retryPending) return
+        handler.removeCallbacks(retry)
+        retryPending = false
+    }
+
     private fun schedule() {
-        if (queued || closing || failed || width <= 0 || height <= 0) return
+        if (queued || closing || failed || !viewport.drawable) return
         queued = true
         choreographer.postFrameCallback(this)
     }
 
+    /** eglQuerySurface reads the drawable size, without a GPU readback or a UI round trip. */
+    private fun measureOutput(): Boolean =
+        E.eglQuerySurface(display, surface, E.EGL_WIDTH, measured, 0) &&
+            E.eglQuerySurface(display, surface, E.EGL_HEIGHT, measured, 1) &&
+            measured[0] > 0 && measured[1] > 0
+
+    private fun reportChange(now: Long) {
+        if (viewport.mismatch == mismatchReported) return
+        mismatchReported = viewport.mismatch
+        if (mismatchReported && (lastWarning < 0 || now - lastWarning > 5_000_000_000L)) {
+            lastWarning = now
+            FieldnoteLogger.w("GLASS", "输出尺寸不同，已按窗口铺满 · ${viewport.describe()}")
+        }
+    }
+
     override fun doFrame(frameTimeNanos: Long) {
         queued = false
-        if (closing || failed || width <= 0 || height <= 0) return
+        if (closing || failed || !viewport.drawable) return
         try {
-            if (running) clock.frame(frameTimeNanos)
-            // Bound fragment work and memory on very high-DPI displays. HUD stays native-resolution.
-            val factor = minOf(1f, sqrt(1_440_000f / (width.toFloat() * height))) * clock.quality
-            val nextW = (width * factor).roundToInt().coerceAtLeast(1)
-            val nextH = (height * factor).roundToInt().coerceAtLeast(1)
-            if (w != nextW || h != nextH) {
-                w = nextW; h = nextH; scale = factor
-                texture.setDefaultBufferSize(w, h)
+            val particles = clock.particles
+            val quality = clock.quality
+            if (running || clock.coasting) clock.frame(frameTimeNanos)
+            if (particles != clock.particles || quality != clock.quality || (running && clock.frozen)) {
+                FieldnoteLogger.i("GLASS", "持续慢帧 · 粒子=${clock.particles} 画质=${clock.quality} 静止=${clock.frozen}")
+            }
+            if (viewport.prepare(clock.quality)) {
+                texture.setDefaultBufferSize(viewport.sceneWidth, viewport.sceneHeight)
             }
             if (renderer == null) open()
             val scene = checkNotNull(renderer)
@@ -175,17 +215,42 @@ private class RenderLoop(
                 scene.setCovers(images)
                 upload = false
             }
+            // A zero-size or transiently invalid window is common during a task switch.
+            // Never draw to it or busy-loop. The next resume/resize can also restart us.
+            if (!measureOutput() || !viewport.output(measured[0], measured[1])) {
+                if (!closing && !retryPending) {
+                    when (val delay = viewport.retryDelayMs()) {
+                        null -> FieldnoteLogger.w("GLASS", "等待窗口恢复 · ${viewport.describe()}")
+                        0L -> schedule()
+                        else -> retryPending = handler.postDelayed(retry, delay)
+                    }
+                }
+                return
+            }
+            cancelRetry()
+            reportChange(frameTimeNanos)
             if (running) {
                 x += .085f * (targetX - x)
                 y += .085f * (targetY - y)
             }
-            scene.draw(w, h, density * scale, clock.elapsedMs,
-                impulse.kick(frameTimeNanos), impulse.flash(frameTimeNanos), x, y)
-            check(E.eglSwapBuffers(display, surface))
-            if (clock.frozen) slow() else if (running) schedule()
+            scene.draw(viewport.sceneWidth, viewport.sceneHeight, density * viewport.scale, clock.elapsedMs,
+                impulse.kick(frameTimeNanos), impulse.flash(frameTimeNanos), x, y,
+                viewport.outputWidth, viewport.outputHeight, clock.particles)
+            check(E.eglSwapBuffers(display, surface)) { "eglSwapBuffers 0x${E.eglGetError().toString(16)}" }
+            if (running && clock.frozen) {
+                running = false
+                slow()
+            }
+            if (running || clock.coasting) {
+                schedule()
+            } else {
+                val valid = measureOutput()
+                if (viewport.needsRedraw(if (valid) measured[0] else 0, if (valid) measured[1] else 0)) schedule()
+            }
         } catch (e: Exception) {
             failed = true
             if (!closing) {
+                FieldnoteLogger.e("GLASS", "已切换为静态背景 · ${viewport.describe()}", e)
                 Log.w("VoidShards", "Static fallback after render failure", e)
                 fail()
             }
@@ -195,6 +260,7 @@ private class RenderLoop(
     fun stop(releaseTexture: Boolean) {
         closing = true
         handler.post {
+            cancelRetry()
             if (queued) choreographer.removeFrameCallback(this)
             if (display != E.EGL_NO_DISPLAY) {
                 renderer?.release()
