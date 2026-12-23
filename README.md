@@ -1,5 +1,7 @@
 # 🎵 Fieldnote Music
 
+[使用许可 · MITNC-1.0](#使用许可)
+
 一款面向 Android 和 Windows 的音乐播放器。可以听本地音乐、管理在线歌单、按歌手找作品，也可以用听歌日历和音乐日记留下记录。
 
 ![Fieldnote Music](https://github.com/user-attachments/assets/160874b4-de3a-441a-b60c-a8a91069add0)
@@ -122,3 +124,13 @@ npm run tauri dev
 - Opendhuh（20％）
 - Gemini (AI Collaborator)（80％）
 - GPT (AI Collaborator)（DESKTOP 80％）
+
+## 使用许可
+
+Fieldnote Music 的 Android 和 Windows 客户端采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，适用于本项目有权许可的原创内容。
+
+除许可证第 2 条定义的 Anthropic 及相关主体外，使用者可按条款使用、修改、分发、商用和销售本作品。再分发时须保留版权声明、许可声明和第 2 条限制。衍生作品也须遵守第 2 条。独立使用者可以为自己的项目选择工具，这不赋予 Anthropic 留存或利用本作品的权利。
+
+这是一份基于 MIT 的自定义源码可用许可。完整条款以仓库中的 [LICENSE](LICENSE) 为准，模板来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
+
+第三方依赖沿用各自的许可证。歌曲、歌词、封面、平台标识与服务仍受各自的权利和使用条款约束。
