@@ -15,6 +15,26 @@ data class CalendarPlay(
     val playedAtMillis: Long
 )
 
+/** A slice can be shown without reading the user's diary text or lyric quote. */
+data class CalendarSlice(
+    val id: Long,
+    val linkedTrackId: String,
+    val linkedTitle: String?,
+    val linkedArtist: String?,
+    val lyricTimestampMs: Long,
+    val updatedAtMillis: Long
+)
+
+data class ReplayTrack(
+    val trackId: String,
+    val source: String,
+    val sourceId: String,
+    val title: String,
+    val artist: String,
+    val coverUrl: String,
+    val durationMs: Long
+)
+
 @Dao
 interface DiaryCalendarDao {
     @Insert
@@ -26,6 +46,28 @@ interface DiaryCalendarDao {
            ORDER BY playedAtMillis DESC, id DESC"""
     )
     fun observeCalendarPlays(startMillis: Long, endExclusiveMillis: Long): Flow<List<CalendarPlay>>
+
+    @Query("""SELECT id, trackId, title, artist, source, playedAtMillis FROM play_history
+        ORDER BY playedAtMillis DESC, id DESC LIMIT 6""")
+    fun observeHexRecent(): Flow<List<CalendarPlay>>
+
+    @Query("""SELECT id, linkedTrackId, linkedTitle, linkedArtist, lyricTimestampMs, updatedAtMillis
+        FROM diary_entries WHERE lyricTimestampMs >= 0 AND TRIM(linkedTrackId) != ''
+        ORDER BY updatedAtMillis DESC, id DESC LIMIT 30""")
+    fun observeRecentSlices(): Flow<List<CalendarSlice>>
+
+    // A restored diary may outlive the history retained in its backup.
+    @Query("""SELECT trackId, source, sourceId, title, artist, coverUrl, durationMs FROM (
+        SELECT trackId, source, sourceId, title, artist, coverUrl, durationMs, playedAtMillis AS seen
+        FROM play_history WHERE trackId = :trackId AND sourceId != ''
+        UNION ALL
+        SELECT trackId, source, sourceId, title, artist, coverUrl, durationMs, addedAtMillis AS seen
+        FROM playlist_tracks WHERE trackId = :trackId AND sourceId != ''
+    ) ORDER BY seen DESC LIMIT 1""")
+    suspend fun replayTrack(trackId: String): ReplayTrack?
+
+    @Insert
+    suspend fun insertSlice(entry: DiaryEntryEntity)
 
     @Query("SELECT * FROM diary_entries WHERE dateKey = :dateKey ORDER BY updatedAtMillis DESC")
     fun observeDiariesByDate(dateKey: String): Flow<List<DiaryEntryEntity>>

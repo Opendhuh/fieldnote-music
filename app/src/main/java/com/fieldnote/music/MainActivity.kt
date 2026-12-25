@@ -50,6 +50,10 @@ import com.fieldnote.music.domain.model.Track
 import com.fieldnote.music.player.PlaybackService
 import com.fieldnote.music.player.PlaybackUiState
 import com.fieldnote.music.ui.voidglass.*
+import com.fieldnote.music.ui.hex.HexPage
+import com.fieldnote.music.ui.hex.HexScreen
+import com.fieldnote.music.ui.hex.rememberHexMemory
+import com.fieldnote.music.core.prefs.UiFramework
 import com.fieldnote.music.core.ui.miniAurora
 import com.fieldnote.music.ui.accounts.AccountsScreen
 import com.fieldnote.music.ui.accounts.WebLoginDialog
@@ -160,6 +164,13 @@ class MainActivity : ComponentActivity() {
                 val errorLogCount = remember(allLogs) { allLogs.count { it.level == LogLevel.ERROR } }
 
                 var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+                val hex = appearance.framework == UiFramework.HEX
+                // Keep a requested slice alive while a track resolves, even if its full page opens.
+                val hexMemory = if (hex) rememberHexMemory(app) else null
+                // The instrument has no navigation overlay. Full native pages remain reachable
+                // from its faces, with Back returning to the same pose.
+                var hexLibrary by rememberSaveable(hex) { mutableStateOf(false) }
+                var hexSearch by rememberSaveable(hex) { mutableStateOf(false) }
                 var selectedFilter by remember { mutableStateOf<SourceType?>(null) }
                 var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
                 var isSearching by remember { mutableStateOf(false) }
@@ -172,7 +183,7 @@ class MainActivity : ComponentActivity() {
                 var artistTrack by remember { mutableStateOf<Track?>(null) }
                 var showSplash by rememberSaveable { mutableStateOf(appearance.showSplashScreen && !FieldnoteColors.ReduceMotion) }
                 var showDeskMode by rememberSaveable { mutableStateOf(false) }
-                val lightBars = !FieldnoteColors.IsDark && !showDeskMode
+                val lightBars = !FieldnoteColors.IsDark && !showDeskMode && !hex
                 LaunchedEffect(lightBars) {
                     androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = lightBars
@@ -389,6 +400,17 @@ class MainActivity : ComponentActivity() {
                     val limit = now.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
                     player.seekTo(position.coerceIn(0, limit))
                 }
+                var lastFramework by rememberSaveable { mutableStateOf(appearance.framework) }
+                LaunchedEffect(appearance.framework) {
+                    if (hex && lastFramework != UiFramework.HEX) {
+                        currentTab = MainTab.HOME
+                        showNowPlaying = false
+                        activePlaylist = null
+                        recommendations.closeDaily()
+                        hexLibrary = false
+                    }
+                    lastFramework = appearance.framework
+                }
                 val settingsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                 fun openDeskSettings(ascii: Boolean) {
                     settingsState.removeState("settings")
@@ -402,13 +424,17 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = !showDeskMode && (showDiagnostics || diaryEditorRequest != null ||
-                    showNowPlaying || activePlaylist != null || currentTab != MainTab.HOME)) {
+                    showNowPlaying || activePlaylist != null || currentTab != MainTab.HOME || (hex && hexLibrary))) {
                     when {
                         showDiagnostics -> showDiagnostics = false
                         diaryEditorRequest != null -> diaryEditorRequest = null
                         showNowPlaying -> showNowPlaying = false
                         activePlaylist != null -> activePlaylist = null
-                        else -> currentTab = MainTab.HOME
+                        else -> {
+                            hexLibrary = false
+                            hexSearch = false
+                            currentTab = MainTab.HOME
+                        }
                     }
                 }
                 val optical = FieldnoteColors.IsVoid
@@ -581,10 +607,53 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    hexMemory != null && currentTab == MainTab.HOME && !hexLibrary -> HexScreen(
+                        app, lifecycle, playbackState, accounts, favoriteTrackIds, hexMemory,
+                        localCount = playlists.firstOrNull { it.id == localPlaylistId }?.trackCount ?: 0,
+                        dailyBusy = recommendations.dailyLoading, pulseBusy = recommendations.pulseLoading,
+                        covered = showSplash || showQueue || artistTrack != null || activeLoginSource != null ||
+                            queueControls.showingSheet || trackPendingAddToPlaylist != null || showCreatePlaylist,
+                        onFavorite = ::toggleFavorite
+                    ) { page, arg ->
+                        when (page) {
+                            HexPage.SEARCH, HexPage.LIBRARY -> {
+                                recommendations.cancelPending()
+                                hexSearch = page == HexPage.SEARCH
+                                hexLibrary = true
+                            }
+                            HexPage.FAVORITES, HexPage.LOCAL -> {
+                                val id = if (page == HexPage.LOCAL) localPlaylistId else favoritesPlaylistId
+                                activePlaylist = playlists.firstOrNull { it.id == id }
+                                if (activePlaylist == null) hexLibrary = true
+                            }
+                            HexPage.DAILY -> recommendations.openDaily()
+                            HexPage.PULSE -> recommendations.startPulse()
+                            HexPage.PLAYER -> if (playbackState.currentTrack == null) hexLibrary = true else previewPlayer(false)
+                            HexPage.ARTIST -> playbackState.currentTrack?.let { artistTrack = it }
+                            HexPage.MENU -> playbackState.currentTrack?.let(queueControls.openMenu)
+                            HexPage.DESK -> showDeskMode = true
+                            HexPage.QUEUE -> showQueue = true
+                            HexPage.DIARY, HexPage.CALENDAR -> {
+                                selectedCalendarDate = runCatching { java.time.LocalDate.parse(arg) }
+                                    .getOrDefault(java.time.LocalDate.now()).toString()
+                                if (page == HexPage.DIARY) diaryEditorRequest = DiaryEditorRequest(selectedCalendarDate)
+                                else currentTab = MainTab.CALENDAR
+                            }
+                            HexPage.ACCOUNTS -> currentTab = MainTab.ACCOUNTS
+                            HexPage.DIAGNOSTICS -> showDiagnostics = true
+                            HexPage.SETTINGS -> {
+                                openAscii = false
+                                settingsState.removeState("settings")
+                                currentTab = MainTab.SETTINGS
+                            }
+                        }
+                    }
+
                     else -> {
                         Box(modifier = Modifier.fillMaxSize()) {
                             when (currentTab) {
                                 MainTab.HOME -> HomeScreen(
+                                    startInSearch = hex && hexSearch,
                                     tracks = tracks,
                                     playlists = playlists,
                                     favoriteTrackIds = favoriteTrackIds,
@@ -714,6 +783,10 @@ class MainActivity : ComponentActivity() {
                                         if (MainTab.entries[it] == MainTab.SETTINGS) {
                                             openAscii = false
                                             settingsState.removeState("settings")
+                                        }
+                                        if (hex) {
+                                            hexSearch = false
+                                            hexLibrary = false
                                         }
                                         currentTab = MainTab.entries[it]
                                     }

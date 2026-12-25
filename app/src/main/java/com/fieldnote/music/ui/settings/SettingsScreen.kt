@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,10 +40,14 @@ import com.fieldnote.music.core.theme.FieldnoteColors as C
 
 internal typealias ChangeAppearance = ((AppearanceConfig) -> AppearanceConfig) -> Unit
 
+// Special-purpose palettes are restored by selecting their framework, not a single swatch.
+private val baseChoices = ThemePreset.entries.filterNot { it == ThemePreset.VOID_SHARDS || it == ThemePreset.HEX }
+private val accentChoices = AccentPreset.entries.filterNot { it == AccentPreset.VOID_SHARDS || it == AccentPreset.HEX }
+
 private enum class Page(val title: String, val tag: String, val aliases: String = "") {
     ROOT("设置", "SETTINGS"),
     THEME("配色与套装", "THEME", "外观 主题 背景 重置 撤销"),
-    KITS("风格框架", "PRESETS", "预设 出厂 新拟物 构成主义 极繁主义 粗野主义 未来主义 工业风"),
+    KITS("风格框架", "PRESETS", "预设 出厂 新拟物 构成主义 极繁主义 粗野主义 未来主义 工业风 悬浮终端 机身 外壳 工艺"),
     BASE("底板主题", "BASE", "背景色 浅色 深色"),
     ACCENT("信号强调色", "ACCENT", "强调色 颜色"),
     WALL("全局背景图", "WALLPAPER", "模糊度 雾面 遮罩 壁纸"),
@@ -160,7 +165,7 @@ fun SettingsScreen(
                         SettingHint("各框架分别保留微调。自选背景图和 ASCII 图片在虚空碎忆中暂时隐藏。")
                     }
                     Page.KITS -> {
-                        SettingHint("轻点切换整套界面风格。虚空碎忆随框架整体启用，原有偏好会保留。")
+                        SettingHint("轻点切换框架，保留原有偏好。第 ${UiFramework.HEX.ordinal + 1} 项 HEX 可自由翻转机身。")
                         SettingsGrid(UiFramework.entries) { item ->
                             FrameworkTile(item, appearance.framework == item) { store.selectFramework(item) }
                         }
@@ -169,7 +174,7 @@ fun SettingsScreen(
                     Page.BASE -> {
                         val follow = appearance.themePreset == appearance.framework.theme
                         RestoreChoice(appearance.framework.theme.label, follow) { onUpdateAppearance { it.copy(themePreset = it.framework.theme) } }
-                        SettingsGrid(ThemePreset.entries.filterNot { it == ThemePreset.VOID_SHARDS }) { base ->
+                        SettingsGrid(baseChoices) { base ->
                             Choice(base.label, appearance.themePreset == base, {
                                 onUpdateAppearance { it.copy(themePreset = base) }
                             }) {
@@ -184,7 +189,7 @@ fun SettingsScreen(
                     Page.ACCENT -> {
                         val follow = appearance.accentPreset == appearance.framework.accent
                         RestoreChoice(appearance.framework.accent.label, follow) { onUpdateAppearance { it.copy(accentPreset = it.framework.accent) } }
-                        SettingsGrid(AccentPreset.entries.filterNot { it == AccentPreset.VOID_SHARDS }) { shade ->
+                        SettingsGrid(accentChoices) { shade ->
                             Choice(shade.label, appearance.accentPreset == shade, {
                                 onUpdateAppearance { it.copy(accentPreset = shade) }
                             }) { Box(Modifier.size(25.dp).background(Color(shade.hex), RoundedCornerShape(50))) }
@@ -225,8 +230,8 @@ private fun SettingsSearch(dismiss: () -> Unit, go: (Page) -> Unit) {
     val topics = remember {
         mapOf(
             Page.KITS to UiFramework.entries.joinToString { it.label + it.id + it.description },
-            Page.BASE to ThemePreset.entries.joinToString { it.label },
-            Page.ACCENT to AccentPreset.entries.joinToString { it.label },
+            Page.BASE to baseChoices.joinToString { it.label },
+            Page.ACCENT to accentChoices.joinToString { it.label },
             Page.PROGRESS to ProgressStyle.entries.joinToString { it.label },
             Page.VIEW to (CoverStyle.entries.map { it.label } + FrameStyle.entries.map { it.label } +
                 LyricBgStyle.entries.map { it.label }).joinToString()
@@ -324,7 +329,9 @@ private fun FrameworkBanner(a: AppearanceConfig, onClick: () -> Unit) {
                 SettingHint(if (changes > 0) "已微调 $changes 项" else f.description)
                 Text("切换框架  ↗", color = C.AccentInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
-            if (C.IsVoid) {
+            if (f == UiFramework.HEX) {
+                Canvas(Modifier.size(108.dp)) { hexMark() }
+            } else if (C.IsVoid) {
                 Canvas(Modifier.size(108.dp)) { prismMark() }
             } else Canvas(Modifier.size(108.dp)) {
                 val r = size.minDimension / 2
@@ -336,6 +343,13 @@ private fun FrameworkBanner(a: AppearanceConfig, onClick: () -> Unit) {
                 drawCircle(C.SurfaceRaised, r * .065f)
                 drawLine(C.TextPrimary, Offset(size.width, 0f), Offset(size.width * .8f, size.height * .65f), 3.dp.toPx())
             }
+        }
+        if (f == UiFramework.HEX) {
+            SettingsRule()
+            SettingHint(
+                "拖动金属边框翻转机身，双指缩放或旋转。第 6 面可换壳色和工艺。顶面是桌搭屏，底面可转动刻盘回听。",
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            )
         }
     }
 }
@@ -396,6 +410,7 @@ private fun FrameworkMark(f: UiFramework) {
             drawCircle(base, 2 * u, xy(x, y))
         }
         when (f) {
+            UiFramework.HEX -> hexMark()
             UiFramework.VOID_SHARDS -> prismMark()
             UiFramework.GRAPHITE -> {
                 box(panel, 5, 5, 44, 44)
@@ -490,6 +505,36 @@ private fun FrameworkMark(f: UiFramework) {
                 listOf(29, 20, 28, 14).forEachIndexed { i, w -> box(ink, 10, 11 + i*8, w, 5) }
             }
         }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.hexMark() {
+    val u = size.minDimension / 100f
+    val ink = Color(ThemePreset.HEX.previewBgHex)
+    val orange = Color(AccentPreset.HEX.hex)
+    val silver = Color(0xFFE4E6E7)
+    fun pt(x: Int, y: Int) = Offset(x * u, y * u)
+    fun plate(vararg xy: Int) = Path().apply {
+        moveTo(xy[0] * u, xy[1] * u)
+        for (i in 2 until xy.size step 2) lineTo(xy[i] * u, xy[i + 1] * u)
+        close()
+    }
+    rotate(8f) {
+        val body = plate(9, 24, 25, 14, 65, 9, 91, 20, 91, 74, 67, 90, 24, 86, 9, 69)
+        drawPath(body, Brush.linearGradient(listOf(silver, Color(0xFF7D8086), silver), pt(15, 0), pt(85, 12)))
+        drawPath(body, ink, style = Stroke(1.6f * u))
+        drawPath(plate(15, 24, 27, 17, 65, 12, 85, 20, 65, 29, 26, 26), ink)
+        drawLine(orange, pt(39, 20), pt(61, 21), 3f * u)
+        drawPath(plate(12, 31, 21, 37, 21, 78, 12, 68), Color(0xFF45464A))
+        drawPath(plate(70, 35, 87, 25, 87, 72, 70, 83), Color(0xFF3B3E42))
+        repeat(4) { i -> drawLine(silver, pt(74, 43 + 8 * i), pt(83, 38 + 8 * i), 2f * u) }
+        val screen = plate(27, 32, 64, 35, 64, 84, 27, 81)
+        drawPath(screen, orange)
+        drawPath(screen, ink, style = Stroke(2f * u))
+        drawCircle(ink, 13f * u, pt(46, 54))
+        drawCircle(orange, 4.5f * u, pt(46, 54))
+        drawLine(ink, pt(33, 72), pt(51, 74), 3f * u)
+        drawCircle(ink, 2f * u, pt(57, 75))
     }
 }
 

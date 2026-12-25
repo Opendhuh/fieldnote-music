@@ -75,10 +75,11 @@ fun HomeScreen(
     onOpenQueue: () -> Unit,
     recommendationCards: @Composable () -> Unit,
     asciiImagePath: String? = null,
-    asciiColumns: Int = 96
+    asciiColumns: Int = 96,
+    startInSearch: Boolean = false
 ) {
     var artistMode by remember { mutableStateOf(false) }
-    var searchExpanded by remember { mutableStateOf(false) }
+    var searchExpanded by remember { mutableStateOf(startInSearch) }
     var query by remember { mutableStateOf("") }
     var showingResults by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current

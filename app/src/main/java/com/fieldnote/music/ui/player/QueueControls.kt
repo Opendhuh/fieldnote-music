@@ -37,6 +37,7 @@ private data class Notice(val message: String, val edit: QueueEdit? = null, val 
 internal class QueueControls(private val player: PlayerController) {
     private var menu by mutableStateOf<MenuTarget?>(null)
     private var pickingNext by mutableStateOf<Boolean?>(null)
+    val showingSheet get() = menu != null || pickingNext != null
     private var count by mutableIntStateOf(0)
     private var notice by mutableStateOf<Notice?>(null)
 

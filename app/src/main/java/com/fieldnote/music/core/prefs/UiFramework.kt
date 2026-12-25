@@ -35,7 +35,9 @@ enum class ThemePreset(
     BRUTAL("粗印", "RAW", 0xFFF6F5EC, 0xFF171811,
         0xFFFFFFF9, 0xFF11120E, 0xFF404039, 0xFF151610),
     VOID_SHARDS("虚空碎忆", "VOID SHARDS", 0xFF030508, 0xFF67CEFF,
-        0xFF0A111C, 0xFFF2F6FA, 0xFFB9CCE0, 0xFF405265)
+        0xFF0A111C, 0xFFF2F6FA, 0xFFB9CCE0, 0xFF405265),
+    HEX("悬浮终端", "HEX", 0xFF151619, 0xFFFF6C22,
+        0xFF232529, 0xFFF5F5F2, 0xFFC1C4C9, 0xFF52565F)
 }
 
 enum class AccentPreset(val label: String, val hex: Long) {
@@ -59,7 +61,8 @@ enum class AccentPreset(val label: String, val hex: Long) {
     MAXIMAL("繁花剧场", 0xFFFCDC69),
     FUTURE("光轨", 0xFF6CF7ED),
     BRUTAL("粗印", 0xFF171811),
-    VOID_SHARDS("冰青", 0xFF67CEFF)
+    VOID_SHARDS("冰青", 0xFF67CEFF),
+    HEX("琥珀橙", 0xFFFF6C22)
 }
 
 enum class FrameStyle(val label: String) {
@@ -149,7 +152,10 @@ enum class UiFramework(
         FrameStyle.ANODIZED_BLACK, LyricBgStyle.CLEAN, ProgressStyle.PULSE_ENERGY, 0, 70),
     VOID_SHARDS("void_shards", "虚空碎忆", "VOID SHARDS · 冷暖棱镜与无框光学 HUD",
         ThemePreset.VOID_SHARDS, AccentPreset.VOID_SHARDS, CoverStyle.SQUARE_CASE,
-        FrameStyle.ANODIZED_BLACK, LyricBgStyle.CLEAN, ProgressStyle.CALIPER, 0, 180);
+        FrameStyle.ANODIZED_BLACK, LyricBgStyle.CLEAN, ProgressStyle.CALIPER, 0, 180),
+    HEX("hex", "HEX", "悬浮六棱柱 · 顶面桌搭与底面回听转盘",
+        ThemePreset.HEX, AccentPreset.HEX, CoverStyle.VINYL_RECORD,
+        FrameStyle.BRUSHED_SILVER, LyricBgStyle.CLEAN, ProgressStyle.CALIPER, 8, 170);
 
     companion object {
         fun fromTheme(theme: ThemePreset) = entries.first { it.theme == theme }

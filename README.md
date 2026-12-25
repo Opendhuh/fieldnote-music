@@ -10,12 +10,20 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.8.3 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.8.3/fieldnote-music-v0.8.3.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.3) · [上一版 v0.8.2](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.2)
+- **Android 10 及以上** · [下载 v0.8.4 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.8.4/fieldnote-music-v0.8.4.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.4) · [上一版 v0.8.3](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.3)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
+
+### v0.8.4 · HEX 悬浮播放器
+
+在「设置 → 切换框架」选择 **HEX**。六个侧面分别是曲库、播放、队列、日历、账号和机身定制。左右拨动换面，双指缩放和旋转，点击屏幕时机身保持悬浮。点唱片或曲库标题可进入完整页面。
+
+- **向下拖看顶屏**　桌搭时钟可搭配相片、静音循环视频、字符画或当前专辑封面。点眼睛收起信息，点模式名可进入全屏桌搭。
+- **向上拖看底面**　拨动记忆刻盘，松手定位。长按中心把这一刻存进音乐日记，从日历「切片」回听。
+- **第六面换壳**　选择橘红、酸绿等七种预设色或自定 RGB，再组合六种表面工艺。在「更多 → 完整设置」切换框架。详见[操作指南和兼容性说明](docs/releases/v0.8.4.md)。
 
 ### v0.8.3 · 虚空碎忆的星尘与窗口恢复
 
@@ -53,7 +61,7 @@
 
 不同音源提供的简介、作品数量和播放权限会有差异。单个音源暂不可用时仍可浏览其余结果。旧歌单缺少歌手标识时会尝试按原曲目查询，无法确认时可以手动选择。
 
-[v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
+[v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
 
 ### 选择界面风格
 
@@ -67,6 +75,7 @@
 | 实验器材 | 冰川实验室、复古示波器 | 透明光盘、双卷轴与示波曲线 |
 | 构成主义与极繁主义 | 红楔、繁花剧场 | 斜轴切歌、拱形舞台与花饰 |
 | 未来主义与粗野主义 | 光轨、粗印 | 环轨进度、粗边与分段切换 |
+| 悬浮硬件 | HEX | 六面触控机身、顶面桌搭屏、底面记忆刻盘 |
 | 光学 | 虚空碎忆 | 封面碎片、弧形星尘带、冷暖光幕与无框播放控件 |
 
 ### MK-I 曲库与双 UR 卡片

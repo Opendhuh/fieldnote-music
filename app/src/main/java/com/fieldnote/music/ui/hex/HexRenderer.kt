@@ -1,0 +1,132 @@
+package com.fieldnote.music.ui.hex
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.net.Uri
+import android.webkit.*
+import com.fieldnote.music.core.log.FieldnoteLogger
+import java.io.ByteArrayInputStream
+
+/**
+ * One local origin and a message port addressed exclusively to its top-level document.
+ * No JavaScript interface, file access, navigable links or network fallback. Login WebViews
+ * in the account manager do not receive this channel.
+ */
+internal class HexRenderer {
+    private var port: WebMessagePort? = null
+    private var surface: WebView? = null
+    private var ready = false
+    private val packets = mutableMapOf<String, String>()
+    var failed = false
+        private set
+
+    fun publish(key: String, value: String) {
+        if (packets.put(key, value) != value && ready) deliver(key, value)
+    }
+
+    private fun deliver(key: String, value: String) {
+        port?.postMessage(WebMessage("$key|$value"))
+    }
+
+    fun applyColor(hex: String) {
+        if (ready) deliver("color", org.json.JSONObject.quote(hex))
+    }
+
+    fun active(value: Boolean) {
+        if (value) surface?.onResume()
+        publish("visible", value.toString())
+        if (!value) surface?.onPause()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun create(
+        context: Context, media: HexMedia, onReady: () -> Unit,
+        onFailure: () -> Unit, onCommand: (String) -> Unit
+    ): WebView {
+        val assets = context.assets
+        return WebView(context).apply {
+            surface = this
+            setBackgroundColor(Color.rgb(21, 22, 25))
+            settings.apply {
+                javaScriptEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                mediaPlaybackRequiresUserGesture = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                cacheMode = WebSettings.LOAD_NO_CACHE
+                setSupportZoom(false)
+                textZoom = 100
+            }
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = WebView.OVER_SCROLL_NEVER
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                    val uri = request.url
+                    if (uri.scheme != "https" || uri.encodedAuthority != "hex.local") return denied()
+                    val name = uri.encodedPath.orEmpty().removePrefix("/")
+                    if (name.startsWith("media/")) return media.intercept(request) ?: denied()
+                    if (request.method != "GET" || name !in HexProtocol.assets) return denied()
+                    val mime = when {
+                        name.endsWith(".html") -> "text/html"
+                        name.endsWith(".css") -> "text/css"
+                        else -> "application/javascript"
+                    }
+                    return try {
+                        WebResourceResponse(mime, "utf-8", 200, "OK",
+                            mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
+                            assets.open("hex/$name"))
+                    } catch (_: java.io.IOException) { denied() }
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (view !== surface || url != HexProtocol.INDEX || port != null) return
+                    val (local, remote) = view.createWebMessageChannel()
+                    port = local
+                    local.setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
+                        override fun onMessage(channel: WebMessagePort, message: WebMessage) {
+                            if (local !== port || surface !== view || failed) return
+                            val text = message.data ?: return
+                            if (text.length > 512) return
+                            if (!ready && text == "ready|") {
+                                ready = true
+                                packets.forEach { (k, v) -> deliver(k, v) }
+                                onReady()
+                            } else if (ready && (packets["visible"] == "true" || text.startsWith("pose|"))) {
+                                onCommand(text)
+                            }
+                        }
+                    })
+                    view.postWebMessage(WebMessage("hex", arrayOf(remote)), Uri.parse(HexProtocol.ORIGIN))
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    if (surface === view) {
+                        failed = true
+                        ready = false
+                        port = null
+                        FieldnoteLogger.w("HEX", "渲染进程退出，返回原生操作入口")
+                        onFailure()
+                    }
+                    return true
+                }
+            }
+            loadUrl(HexProtocol.INDEX)
+        }
+    }
+
+    fun release() {
+        val view = surface ?: return
+        ready = false
+        surface = null
+        port?.close()
+        port = null
+        view.destroy()
+    }
+
+    private fun denied() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+        emptyMap(), ByteArrayInputStream(ByteArray(0)))
+}

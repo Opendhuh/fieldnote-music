@@ -33,7 +33,9 @@ class AppearanceTest {
 
     @Test fun everyFrameworkRemembersItsOwnOverrides() {
         val styles = UiFramework.entries
-        assertEquals(13, styles.map { it.id }.distinct().size)
+        assertEquals(14, styles.size)
+        assertEquals(styles.size, styles.map { it.id }.distinct().size)
+        styles.forEach { assertEquals(it, UiFramework.fromTheme(it.theme)) }
         val prefs = mutableMapOf<String, Any>()
         styles.forEachIndexed { i, f ->
             val custom = AppearanceConfig(f, progressStyle = ProgressStyle.entries[i % 6],
@@ -49,6 +51,38 @@ class AppearanceTest {
             assertFalse(saved.followFrame)
             assertEquals(AppearanceConfig(f), saved.copy(followFrame = true, followProgress = true, followCover = true).normalized())
         }
+    }
+
+    @Test fun hexRestoresItsOwnPaletteAndLeavesPriorStylesAndDeskIntact() {
+        val saved = mutableMapOf<String, Any>(
+            "framework" to "VOID_SHARDS",
+            "style.void_shards.accentPreset" to "VIOLET",
+            "style.graphite.coverStyle" to "CASSETTE_DECK",
+            "style.graphite.followCover" to false,
+            "asciiImagePath" to "builtin:3",
+            "voidDeskSeconds" to true
+        )
+        val previous = AppearanceCodec.read(saved)
+        val hex = previous.withStyle(AppearanceCodec.read(saved, UiFramework.HEX))
+        assertEquals(ThemePreset.HEX, hex.themePreset)
+        assertEquals(AccentPreset.HEX, hex.accentPreset)
+        assertEquals(CoverStyle.VINYL_RECORD, hex.coverStyle)
+        assertEquals(FrameStyle.BRUSHED_SILVER, hex.frameStyle)
+        assertEquals(0xFF151619L, hex.themePreset.previewBgHex)
+        assertEquals(0xFFFF6C22L, hex.accentPreset.hex)
+        assertEquals("builtin:3", hex.asciiImagePath)
+        assertTrue(hex.voidDeskSeconds)
+
+        val custom = hex.copy(accentPreset = AccentPreset.LIME)
+        saved.putAll(AppearanceCodec.style(custom))
+        saved["framework"] = "HEX"
+        assertEquals("LIME", saved["style.hex.accentPreset"])
+        val restored = AppearanceCodec.read(saved)
+        assertEquals(custom, restored)
+        assertEquals(hex, restored.withStyle(AppearanceConfig(UiFramework.HEX)))
+        assertEquals(previous, restored.withStyle(previous))
+        assertEquals(previous, AppearanceCodec.read(saved, UiFramework.VOID_SHARDS))
+        assertEquals(CoverStyle.CASSETTE_DECK, AppearanceCodec.read(saved, UiFramework.GRAPHITE).coverStyle)
     }
 
     @Test fun undoKeepsGlobalImageMotionPlaybackAndDensityPreferences() {

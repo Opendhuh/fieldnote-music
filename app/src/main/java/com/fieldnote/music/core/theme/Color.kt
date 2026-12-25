@@ -70,6 +70,7 @@ object FieldnoteColors {
     var Framework by mutableStateOf(UiFramework.GRAPHITE)
         private set
     val IsVoid get() = Framework == UiFramework.VOID_SHARDS
+    val IsHex get() = Framework == UiFramework.HEX
     val FrameworkId get() = Framework.id
     var ReduceMotion by mutableStateOf(false)
         private set
