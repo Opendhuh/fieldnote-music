@@ -72,6 +72,9 @@ interface DiaryCalendarDao {
     @Query("SELECT * FROM diary_entries WHERE dateKey = :dateKey ORDER BY updatedAtMillis DESC")
     fun observeDiariesByDate(dateKey: String): Flow<List<DiaryEntryEntity>>
 
+    @Query("SELECT * FROM diary_entries WHERE id = :id LIMIT 1")
+    suspend fun getDiaryById(id: Long): DiaryEntryEntity?
+
     @Query("SELECT DISTINCT dateKey FROM diary_entries")
     fun observeAllDiaryDates(): Flow<List<String>>
 

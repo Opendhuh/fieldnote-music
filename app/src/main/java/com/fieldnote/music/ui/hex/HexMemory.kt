@@ -65,6 +65,7 @@ internal class HexMemory(private val app: FieldnoteApp, private val scope: Corou
     private val player = app.playerController
     private var model by mutableStateOf(hexMemoryData(ListeningWindow.current(), emptyList(), emptyList()))
     val json: String get() = model.json
+    var lastMove by mutableStateOf<com.fieldnote.music.player.QueueEdit?>(null)
     private var pending: Job? = null
 
     private fun notice(message: String) = Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
@@ -93,8 +94,12 @@ internal class HexMemory(private val app: FieldnoteApp, private val scope: Corou
     }
 
     fun recall(key: String) {
-        pending?.cancel()
         val cue = model.cues[key] ?: return notice("这条记录已更新，请重新选择")
+        recall(cue, key)
+    }
+
+    fun recall(cue: HexCue, key: String? = null) {
+        pending?.cancel()
         val expected = player.selectionRevision
         pending = scope.launch {
             try {
@@ -107,7 +112,7 @@ internal class HexMemory(private val app: FieldnoteApp, private val scope: Corou
         }
     }
 
-    private suspend fun replay(key: String, cue: HexCue, expected: Long) {
+    private suspend fun replay(key: String?, cue: HexCue, expected: Long) {
         val initial = player.state.value
         if (expected != player.selectionRevision) return
         val alreadySelected = initial.currentTrack?.id == cue.trackId && initial.errorMessage == null
@@ -117,7 +122,7 @@ internal class HexMemory(private val app: FieldnoteApp, private val scope: Corou
                 player.playEntry(existing.id)
             } else {
                 val track = dao.replayTrack(cue.trackId)?.playable()
-                if (expected != player.selectionRevision || model.cues[key] != cue) return
+                if (expected != player.selectionRevision || (key != null && model.cues[key] != cue)) return
                 if (track == null) return notice("找不到关联的音源，请先播放这首歌")
                 player.playTrack(track)
             }

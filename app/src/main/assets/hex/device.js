@@ -23,7 +23,8 @@ const reduced={get matches(){return nativeReduced||motionPreference.matches}}
 const s={face:1,shell:'#ff491d',finish:1,scale:1,index:0,playing:false,elapsed:0,day:6,loop:'LIST',color:0,soft:false,lyric:''}
 let songs={0:['选择曲目','打开曲库',0]}
 function send(cmd,arg=''){port?.postMessage(cmd+'|'+arg)}
-function openPage(name){send('open',name)}
+let targetFace=null
+function openPage(name){send('panel',(targetFace??s.face)+':'+name)}
 // Never concatenate untrusted music or diary text into executable markup.
 function escapeHtml(text){
  return String(text).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')

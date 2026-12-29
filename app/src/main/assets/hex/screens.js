@@ -34,16 +34,9 @@ function syncTime(force=false){
 }
 const full=(name,title,suffix='')=>'<div class="screenname">'+btn(name,'open',title+'<small>'+suffix+' ↗</small>',title+' · 打开完整界面')+'</div>'
 const subkey=(name,title)=>btn(name,'full-key',title+' ↗',title)
-let recent=[],showRecent=false
 let libraryData={accounts:[],favorites:0,local:0}
-let order={total:0,rows:[],offset:0},days=[],notes=[],notePage=-1
+let order={total:0,rows:[],offset:0},days=[],notes=[]
 function library(){
- if(showRecent){
-  const entries=recent.map(r=>cueRow(r,r.time)).join('')
-  views[0].innerHTML=head(0)+'<div class="screenname">最近播放'+btn('libback','icon',icon('back'),'返回曲库')+'</div>'+
-   '<div class="listgrow">'+(entries||row('从曲库选歌','暂无播放记录','LIBRARY'))+'</div>'
-  return
- }
  const data=libraryData
  const cards=btn('DAILY','tile',ur(false)+'每日推荐<small>'+(data.daily?'读取中…':'DAILY / NCM')+'</small>','每日推荐')+
   btn('PULSE','tile',ur(true)+'心动模式<small>'+(data.pulse?'生成中…':'PULSE')+'</small>','心动模式')
@@ -100,22 +93,12 @@ function accounts(){
  views[4].innerHTML=head(4)+full('ACCOUNTS','音源与账号','管理')+
   '<div class="hero"><span>'+pad(sources.filter(r=>r.saved).length)+'</span>'+logo+'</div>'+
   '<div class="sub">已保存凭证'+subkey('DIAGNOSTICS','日志')+'</div><div class="listgrow">'+
-  sources.map(r=>row(escapeHtml(r.name),escapeHtml(r.tag)+' / '+(r.saved?'已保存':'未登录'),'ACCOUNTS',icon('user',19))).join('')+'</div>'
+  sources.map(r=>row(escapeHtml(r.name),escapeHtml(r.tag)+' / '+(r.saved?'已保存':'未登录'),'ACCOUNTS:'+r.tag,icon('user',19))).join('')+'</div>'
 }
 function cueRow(r,stamp){
  return row(escapeHtml(r.title),escapeHtml(r.artist),'cue'+r.key,icon('play',15,true),'<em>'+escapeHtml(stamp)+'</em>')
 }
 function calendar(){
- if(notePage>=0){
-  const pages=Math.max(1,Math.ceil(notes.length/5))
-  notePage=Math.min(notePage,pages-1)
-  const lines=notes.slice(notePage*5,notePage*5+5).map(r=>cueRow(r,clock(r.pos))).join('')
-  views[3].innerHTML=head(3)+'<div class="screenname">记忆切片'+btn('journalback','icon',icon('back'),'返回日历')+'</div>'+
-    (lines||'<div class="sub">长按底面刻盘中心，记下此刻</div>')+
-    '<div class="note-nav">'+btn('earlier','','←','上一页')+(notePage+1)+' / '+pages+btn('later','','→','下一页')+'</div>'
-  get('[data-do=earlier]').disabled=!notePage;get('[data-do=later]').disabled=notePage>=pages-1
-  return
- }
  const today=days[s.day]
  if(!today)return
  const grid=days.map(({date,counts},k)=>{
@@ -130,16 +113,14 @@ function calendar(){
 }
 function command(t){
  if(t==='play'||t==='next'||t==='prev')send(t)
- else if(t==='recent'||t==='libback'){showRecent=t==='recent';library()}
+ else if(t==='recent')openPage('RECENT')
  else if(t==='like')send('like',s.index)
  else if(t.startsWith('song'))send('entry',t.slice(4))
  else if(t.startsWith('day')){s.day=Number(t.slice(3));calendar()}
- else if(t==='notes'){notePage=0;calendar()}
- else if(t==='journalback'){notePage=-1;calendar()}
- else if(t==='earlier'||t==='later'){notePage+=t==='later'?1:-1;calendar()}
+ else if(t==='notes')openPage('NOTES')
  else if(t.startsWith('cue'))send('recall',t.slice(3))
  else if(t==='CALENDAR'||t==='DIARY')openPage(t+':'+days[s.day].date)
- else if(t==='ARTIST'&&!s.index)openPage('LIBRARY')
+ else if((t==='PLAYER'||t==='ARTIST')&&!s.index)openPage('LIBRARY')
  else openPage(t)
 }
 function bookmark(index,t){send('mark',index+':'+Math.round(t*1000))}

@@ -9,13 +9,13 @@ import kotlinx.serialization.json.*
 /** The renderer knows queue entry tokens, never stream locations, headers, or account secrets. */
 internal enum class HexPage {
     LIBRARY, SEARCH, FAVORITES, LOCAL, DAILY, PULSE, PLAYER, ARTIST, MENU, QUEUE,
-    DIARY, CALENDAR, ACCOUNTS, DIAGNOSTICS, SETTINGS, DESK
+    DIARY, CALENDAR, ACCOUNTS, DIAGNOSTICS, SETTINGS, DESK, NOTES, RECENT, MACHINE, COLOR
 }
 
 internal object HexProtocol {
     const val ORIGIN = "https://hex.local"
     const val INDEX = "$ORIGIN/index.html"
-    val assets = setOf("index.html", "hex.css", "device.js", "screens.js", "desk.js", "dial.js", "finish.js", "motion.js")
+    val assets = setOf("index.html", "hex.css", "device.js", "screens.js", "desk.js", "dial.js", "finish.js", "motion.js", "flip.js", "flip.css")
 
     fun status(state: PlaybackUiState, liked: Boolean) = buildJsonObject {
         val song = state.currentTrack

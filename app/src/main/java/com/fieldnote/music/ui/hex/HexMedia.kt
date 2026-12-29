@@ -99,9 +99,14 @@ internal class HexMedia(private val app: Context, private val changed: (String) 
         }
     }
 
+    private val revision = androidx.compose.runtime.mutableIntStateOf(0)
+    val displayState: JSONObject get() { revision.intValue; return state() }
+
     fun setMode(mode: String) {
         if (mode in setOf("desk", "ascii", "cover", "photo", "video")) {
             prefs.edit().putString("mode", mode).apply()
+            revision.intValue++
+            changed(state().toString())
         }
     }
 
@@ -113,6 +118,7 @@ internal class HexMedia(private val app: Context, private val changed: (String) 
     private fun publish(slot: String, asset: MediaAsset?) {
         if (asset == null && slot !in assets) return
         assets = if (asset == null) assets - slot else assets + (slot to asset)
+        revision.intValue++
         changed(state().toString())
     }
 
@@ -206,7 +212,6 @@ internal class HexMedia(private val app: Context, private val changed: (String) 
         if (selected?.first == slot) publish(slot, selected.second)
         else if (prefs.getString("mode", null) == slot) {
             setMode("desk")
-            changed(state().toString())
             Toast.makeText(app, "顶屏素材已不可用，请重新选择", Toast.LENGTH_SHORT).show()
         }
     }

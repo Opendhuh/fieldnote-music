@@ -1,19 +1,17 @@
 package com.fieldnote.music.ui.hex
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -21,7 +19,6 @@ import com.fieldnote.music.FieldnoteApp
 import com.fieldnote.music.core.log.FieldnoteLogger
 import com.fieldnote.music.core.theme.FieldnoteColors
 import com.fieldnote.music.domain.model.AccountState
-import com.fieldnote.music.domain.model.Track
 import com.fieldnote.music.player.PlaybackUiState
 import kotlinx.coroutines.delay
 
@@ -38,7 +35,8 @@ internal fun HexScreen(
     dailyBusy: Boolean,
     pulseBusy: Boolean,
     covered: Boolean,
-    onFavorite: (Track) -> Unit,
+    deck: HexDeck,
+    sources: HexSources,
     onOpen: (HexPage, String) -> Unit
 ) {
     val player = app.playerController
@@ -54,23 +52,19 @@ internal fun HexScreen(
         HexProtocol.library(accounts, favorites.size, localCount, dailyBusy, pulseBusy)
     }
     val reduced = FieldnoteColors.ReduceMotion
-    var customColor by rememberSaveable { mutableStateOf<String?>(null) }
-    val open by rememberUpdatedState(onOpen)
-    val favorite by rememberUpdatedState(onFavorite)
+    val favorite by rememberUpdatedState(sources.onFavorite)
     val handle by rememberUpdatedState<(String) -> Unit> { text ->
         val arg = text.substringAfter('|', "")
         val state = player.state.value
         val current = state.order.current
         when (text.substringBefore('|')) {
-            "open" -> HexPage.entries.firstOrNull { it.name == arg.substringBefore(':') }?.let {
-                open(it, arg.substringAfter(':', ""))
-            }
+            "panel", "face", "action", "prevPage" -> deck.handle(text.substringBefore('|'), arg)
+            "seat" -> if (FieldnoteColors.HapticEnabled && !FieldnoteColors.ReduceMotion &&
+                arg.toIntOrNull() == deck.focus) host.seat()
             "pick" -> media.pick(arg)
             "mediaMode" -> media.setMode(arg)
-            "desk" -> open(HexPage.DESK, "")
-            "color" -> if (arg.matches(Regex("#[0-9a-fA-F]{6}"))) customColor = arg
             "like" -> if (current != null && current.id == arg.toLongOrNull()) favorite(current.track)
-            "play" -> if (state.entries.isEmpty()) open(HexPage.LIBRARY, "") else player.togglePlayPause()
+            "play" -> if (state.entries.isEmpty()) deck.push(deck.focus, "LIBRARY") else player.togglePlayPause()
             "prev" -> player.playPrevious()
             "next" -> player.playNext()
             "loop" -> player.cycleLoopMode()
@@ -78,7 +72,7 @@ internal fun HexScreen(
                 if (id != current?.id) player.playEntry(id)
                 else if (!state.isLoading && !state.isPlaying) player.togglePlayPause()
             }
-            "move" -> HexProtocol.move(arg, state.order)?.let { (from, to) -> player.moveEntry(from, to) }
+            "move" -> HexProtocol.move(arg, state.order)?.let { (from, to) -> memory.lastMove = player.moveEntry(from, to) }
             "seek" -> HexProtocol.position(arg, state)?.let { player.seekTo(it) }
             "mark" -> {
                 val stamp = HexProtocol.position(arg, state)
@@ -98,7 +92,9 @@ internal fun HexScreen(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val showing = resumed && !covered && customColor == null
+    val showing = resumed && !covered
+    BackHandler(enabled = showing && !failed && deck.canGoBack) { deck.pop() }
+    if (!failed) HexPanels(app, memory, media, host, deck, sources)
     LaunchedEffect(host, showing, failed) {
         if (!failed) host.active(showing)
     }
@@ -125,20 +121,14 @@ internal fun HexScreen(
         playback.isLoading, playback.errorMessage, playback.loopMode, liked, playback.lyrics) {
         host.publish("status", HexProtocol.status(playback, liked))
     }
-    customColor?.let { initial ->
-        HexColorDialog(initial, onDismiss = { customColor = null }) { hex ->
-            customColor = null
-            host.applyColor(hex)
-        }
-    }
     Box(Modifier.fillMaxSize().background(Color(0xFF151619)).safeDrawingPadding()) {
         if (failed) {
             Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("HEX 暂时无法显示", color = Color.White)
                 Text("请检查 Android System WebView", color = Color.LightGray)
                 Button(onClick = { attempt++ }) { Text("重新加载") }
-                TextButton(onClick = { open(HexPage.LIBRARY, "") }) { Text("打开完整曲库") }
-                TextButton(onClick = { open(HexPage.SETTINGS, "") }) { Text("切换框架") }
+                TextButton(onClick = { onOpen(HexPage.LIBRARY, "") }) { Text("打开完整曲库") }
+                TextButton(onClick = { onOpen(HexPage.SETTINGS, "") }) { Text("切换框架") }
             }
         } else key(host) {
             AndroidView(
@@ -160,38 +150,4 @@ internal fun HexScreen(
             )
         }
     }
-}
-
-// Android WebView color chooser support varies by provider. Keep this picker native.
-@Composable
-private fun HexColorDialog(initial: String, onDismiss: () -> Unit, onApply: (String) -> Unit) {
-    var value by rememberSaveable(initial) { mutableIntStateOf(android.graphics.Color.parseColor(initial)) }
-    val swatch = "#%06X".format(value and 0xFFFFFF)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("自定外壳颜色") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(38.dp).background(Color(value)))
-                    Text(swatch, Modifier.padding(start = 14.dp))
-                }
-                listOf("红", "绿", "蓝").forEachIndexed { i, label ->
-                    val shift = 16 - i * 8
-                    val channel = (value ushr shift) and 255
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, Modifier.width(26.dp))
-                        Slider(
-                            value = channel.toFloat(), valueRange = 0f..255f,
-                            onValueChange = { value = (value and (255 shl shift).inv()) or (it.toInt() shl shift) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(channel.toString(), Modifier.width(36.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onApply(swatch) }) { Text("应用") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
 }

@@ -25,7 +25,7 @@ function makeDial(el){
           '<span class="md-stamp"><span class="md-symbol"></span><span class="md-time"></span></span>'+
           '<span class="md-meta"><span class="md-state"></span><span class="md-length"></span></span>'+
         '</button>'+
-        '<div class="md-hint" role="status"></div><div class="md-sign">MEMORY DIAL</div>'+
+        '<div class="md-hint" role="status"></div><button type="button" data-do="NOTES" class="md-sign" aria-label="记忆切片">切片  /  MEMO ↗</button>'+
         '<input type="range" min="0" max="1" step="1" value="0" aria-label="回听刻盘，左右箭头调整秒数">'+
       '</div>'+
     '</div>'

@@ -12,7 +12,7 @@ function scrub(point){
 }
 function pair(){
  const [a,b]=contacts.values(),dx=b.x-a.x,dy=b.y-a.y
- return {length:Math.max(12,Math.hypot(dx,dy)),angle:Math.atan2(dy,dx)/rad}
+ return {length:Math.max(12,Math.hypot(dx,dy)),angle:Math.atan2(dy,dx)/rad,x:(a.x+b.x)/2,y:(a.y+b.y)/2}
 }
 // q is the user's orientation. Time only adds a secondary attitude to the drawn frame.
 // XY points down and right in the CSS plane. Z points toward the viewer.
@@ -50,6 +50,7 @@ const wrap=a=>mod(a+180,360)-180
 const anchor=all('.bar i'),bar=get('.bar'),contacts=new Map()
 const finishPanel=makeFinish(views[5]),deskScreen=makeDesk(caps[0]),memory=makeDial(caps[1])
 screws()
+const flips=makeFlips()
 
 function persist(){
  const {scale,shell,finish,color,soft}=s
@@ -74,10 +75,14 @@ function resize(){
 function dispatch(key){
  if(!key||key.disabled||!key.isConnected)return
  const t=key.dataset
- if(t.desk)deskScreen.tap(t.desk)
+ targetFace=Number(key.closest('[data-face]')?.dataset.face)
+ try{
+ if(key.closest('.fx-page'))flips.tap(key)
+ else if(t.desk)deskScreen.tap(t.desk)
  else if(t.finish)finishPanel.tap(t.finish)
  else if(t.do)command(t.do)
  else if(t.dial==='play')command('play')
+ }finally{targetFace=null}
 }
 function projectHand(p,i){
  // Ray to the receiving plane in the very same pose used for the CSS & GL passes.
@@ -93,6 +98,7 @@ function projectHand(p,i){
  return [dot(hit,transform(R,...f.x))+f.ox,dot(hit,transform(R,...f.y))+f.oy]
 }
 function cancelGesture(committed=false){
+ if(hand?.flip)flips.cancel(hand)
  if(!committed&&hand?.kind==='seek'){
   s.elapsed=hand.originalTime
   syncTime(true)
@@ -137,7 +143,9 @@ area.addEventListener('pointerdown',e=>{
  const i=Number(target.closest('[data-face]')?.dataset.face)
  const g=hand={kind:sliding?'seek':'press',start,q,key}
  // The foreshortened edge is still a grip when the user is flipping the box.
- if(i===7&&s.face===7){
+ if(Number.isInteger(i))flips.select(i)
+ if(flips.begin(g,i,target))return
+ if(i===7&&s.face===7&&!key?.dataset.do){
   const grip=memory.begin(...projectHand(start,7))
   if(grip){g.kind='dial';g.center=grip==='press';return}
  }
@@ -167,9 +175,10 @@ function move(e){
  if(hand.kind==='pair'){
   const fingers=pair()
   s.scale=clamp(hand.scale*fingers.length/hand.start.length,.75,maxScale)
-  q=unit(Q(Z(wrap(fingers.angle-hand.start.angle)),hand.q))
+  q=unit(Q(Z(wrap(fingers.angle-hand.start.angle)),turnQ(hand.q,(fingers.x-hand.start.x)*60/dragSpan,(fingers.y-hand.start.y)*71/dragSpan)))
   return
  }
+ if(hand.flip&&flips.move(hand,p,e.type==='pointerup'))return
  if(hand.kind==='seek'){
   const dx=p.x-hand.start.x,dy=p.y-hand.start.y
   if(!hand.scrubbing&&Math.hypot(dx,dy)>7){
@@ -215,6 +224,7 @@ function release(e){
  const done=e.type==='pointerup'
  if(done)move(e)
  const last=hand
+ if(last?.flip&&done)flips.end(last)
  contacts.delete(e.pointerId)
  if(last?.kind==='dial'&&done){memory.end(false);hand=null}
  cancelGesture(done)
@@ -227,7 +237,7 @@ function release(e){
   const token=i=>last.rows[i].dataset.do.slice(4)
   send('move',token(last.from)+':'+token(last.to))
  }
- if(last.kind==='turn')persist()
+ if(last.kind==='turn'){drawDevice();flips.select(s.face);persist()}
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])area.addEventListener(event,release)
 function drop(){cancelGesture();contacts.clear()}
@@ -235,7 +245,7 @@ window.addEventListener('blur',drop)
 area.addEventListener('contextmenu',e=>e.preventDefault())
 area.addEventListener('click',e=>{if(!e.detail)dispatch(e.target.closest('button'))})
 root.addEventListener('keydown',e=>{
- if(e.target.closest('input')||e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.target.closest('input,textarea')||e.altKey||e.ctrlKey||e.metaKey)return
  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','q','e'].includes(e.key))return
  e.preventDefault()
  const inc=e.shiftKey?3:15
@@ -321,7 +331,7 @@ function drawDevice(){
   }
   if(plane.tone!==tone){plane.overlay.style.opacity=tone;plane.tone=tone}
  }
- if(best!==s.face){s.face=best;root.dataset.side=best;announce()}
+ if(best!==s.face){s.face=best;root.dataset.side=best;flips.select(best);announce()}
 }
 function frame(t){
  anim=0
@@ -343,8 +353,9 @@ function frame(t){
  drawDevice()
  if(t-lastMedia>=105){
   lastMedia=t
-  deskScreen.update(!!caps[0].shown,reduced.matches)
-  if(caps[1].shown)memory.update()
+  deskScreen.update(!!caps[0].shown&&!flips.active(6),reduced.matches)
+  if(caps[1].shown&&!flips.active(7))memory.update()
+  flips.tick()
  }
  if(reduced.matches&&!hand){
   // Under reduced motion the native status messages and input wake the next draw.
@@ -360,19 +371,18 @@ function wake(){
 function reduceChanged(){finishPanel.update();lastPose='';wake()}
 function receive(packet){
  const split=packet.indexOf('|'),key=packet.slice(0,split),value=JSON.parse(packet.slice(split+1))
+ if(/^flip[0-7]$/.test(key))flips.show(value)
  switch(key){
   case 'visible': foreground=value;wake();break
   case 'reduce': nativeReduced=value;reduceChanged();break
   case 'status': player(value);break
-  case 'color':
-   s.shell=value.toLowerCase();finishPanel.update();refreshFinish();persist();wake();break
   case 'pose': restore(value);break
   case 'media': deskScreen.media(value);break
   case 'library': libraryData=value;library();accounts();break
   case 'queue':
    if(hand?.kind==='sort')drop()
    order=value;queue();library();break
-  case 'calendar': days=value.days;notes=value.notes;recent=value.recent||[];calendar();if(showRecent)library();break
+  case 'calendar': days=value.days;notes=value.notes;calendar();break
  }
  if(reduced.matches)wake()
 }
@@ -391,4 +401,5 @@ window.addEventListener('message',event=>{
  port=event.ports[0]
  port.onmessage=e=>receive(e.data)
  send('ready')
+ flips.select(s.face,true)
 })

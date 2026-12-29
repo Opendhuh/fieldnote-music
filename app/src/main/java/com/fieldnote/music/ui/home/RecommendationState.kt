@@ -31,7 +31,8 @@ internal class RecommendationState(
     private val cache = NcmDailyCache(app.noBackupFilesDir)
     private val player = app.playerController
     private val importer = app.playlistImporter
-    private var session: String? = null
+    private var session by mutableStateOf<String?>(null)
+    val hasSession: Boolean get() = session != null
     private var restore: Job? = null
     private var request: Job? = null
 
@@ -73,6 +74,10 @@ internal class RecommendationState(
         dailyLoading = false
         pulseLoading = false
     }
+
+    // A flipped panel may outlive a newer request on another face. Its back
+    // action may cancel only work that it started, never the newer operation.
+    fun panelRequest() = RecommendationRequest({ request }, ::cancelPending)
 
     fun closeDaily() {
         cancelPending()
@@ -171,4 +176,24 @@ internal class RecommendationState(
     }
 
     private fun toast(message: String) = Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
+}
+
+internal class RecommendationRequest(
+    private val current: () -> Job?,
+    private val cancel: () -> Unit
+) {
+    private var owned: Job? = null
+
+    fun start(action: () -> Unit) {
+        val before = current()
+        action()
+        val after = current()
+        // A tap on a busy button is a no-op, not a transfer of ownership.
+        if (before !== after) owned = after
+    }
+
+    fun close() {
+        if (owned != null && current() === owned) cancel()
+        owned = null
+    }
 }

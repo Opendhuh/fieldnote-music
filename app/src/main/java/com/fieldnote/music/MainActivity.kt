@@ -51,6 +51,8 @@ import com.fieldnote.music.player.PlaybackService
 import com.fieldnote.music.player.PlaybackUiState
 import com.fieldnote.music.ui.voidglass.*
 import com.fieldnote.music.ui.hex.HexPage
+import com.fieldnote.music.ui.hex.HexSources
+import com.fieldnote.music.ui.hex.HexDeck
 import com.fieldnote.music.ui.hex.HexScreen
 import com.fieldnote.music.ui.hex.rememberHexMemory
 import com.fieldnote.music.core.prefs.UiFramework
@@ -167,10 +169,11 @@ class MainActivity : ComponentActivity() {
                 val hex = appearance.framework == UiFramework.HEX
                 // Keep a requested slice alive while a track resolves, even if its full page opens.
                 val hexMemory = if (hex) rememberHexMemory(app) else null
-                // The instrument has no navigation overlay. Full native pages remain reachable
-                // from its faces, with Back returning to the same pose.
+                // Only the renderer recovery buttons can switch to the ordinary navigation tree.
+                val deck = remember(hex) { HexDeck() }
                 var hexLibrary by rememberSaveable(hex) { mutableStateOf(false) }
-                var hexSearch by rememberSaveable(hex) { mutableStateOf(false) }
+                val inHex = hex && !hexLibrary && currentTab == MainTab.HOME
+                val flipActive by rememberUpdatedState(inHex)
                 var selectedFilter by remember { mutableStateOf<SourceType?>(null) }
                 var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
                 var isSearching by remember { mutableStateOf(false) }
@@ -194,11 +197,11 @@ class MainActivity : ComponentActivity() {
                 var showQueue by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(openQueueSignal.value, openPlayerSignal.value) {
                     if (openQueueSignal.value) {
-                        showQueue = true
+                        if (inHex) deck.push(deck.focus, "QUEUE") else showQueue = true
                         openQueueSignal.value = false
                     }
                     if (openPlayerSignal.value) {
-                        showNowPlaying = true
+                        if (inHex) deck.push(deck.focus, "PLAYER") else showNowPlaying = true
                         openPlayerSignal.value = false
                     }
                 }
@@ -232,8 +235,8 @@ class MainActivity : ComponentActivity() {
                 val recommendations = remember {
                     RecommendationState(
                         app, scope,
-                        onLoginRequired = { currentTab = MainTab.ACCOUNTS },
-                        onOpenQueue = { showQueue = true }
+                        onLoginRequired = { if (!flipActive) currentTab = MainTab.ACCOUNTS },
+                        onOpenQueue = { if (!flipActive) showQueue = true }
                     )
                 }
                 DisposableEffect(recommendations) {
@@ -380,6 +383,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                fun requestLocalScan() {
+                    if (isScanningLocal) return
+                    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+                        else Manifest.permission.READ_EXTERNAL_STORAGE
+                    if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+                        startMediaStoreScan()
+                    } else audioPermLauncher.launch(permission)
+                }
                 fun previewPlayer(lyrics: Boolean) {
                     if (playbackState.currentTrack == null) {
                         Toast.makeText(context, "先播放一首歌，再预览播放页", Toast.LENGTH_SHORT).show()
@@ -409,6 +420,7 @@ class MainActivity : ComponentActivity() {
                         recommendations.closeDaily()
                         hexLibrary = false
                     }
+                    if (!hex && lastFramework == UiFramework.HEX) recommendations.closeDaily()
                     lastFramework = appearance.framework
                 }
                 val settingsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -432,7 +444,6 @@ class MainActivity : ComponentActivity() {
                         activePlaylist != null -> activePlaylist = null
                         else -> {
                             hexLibrary = false
-                            hexSearch = false
                             currentTab = MainTab.HOME
                         }
                     }
@@ -452,7 +463,7 @@ class MainActivity : ComponentActivity() {
                         obscured = showSplash || activeLoginSource != null)
                 }
                 when {
-                    showDeskMode -> DeskModeScreen(
+                    showDeskMode && !inHex -> DeskModeScreen(
                         state = playbackState,
                         appearance = appearance,
                         onExit = { showDeskMode = false },
@@ -535,7 +546,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    recommendations.showDaily -> {
+                    !inHex && recommendations.showDaily -> {
                         val songs = recommendations.daily.orEmpty()
                         DailyRecommendScreen(
                             date = recommendations.date,
@@ -607,53 +618,31 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    hexMemory != null && currentTab == MainTab.HOME && !hexLibrary -> HexScreen(
+                    hexMemory != null && inHex -> HexScreen(
                         app, lifecycle, playbackState, accounts, favoriteTrackIds, hexMemory,
                         localCount = playlists.firstOrNull { it.id == localPlaylistId }?.trackCount ?: 0,
                         dailyBusy = recommendations.dailyLoading, pulseBusy = recommendations.pulseLoading,
-                        covered = showSplash || showQueue || artistTrack != null || activeLoginSource != null ||
-                            queueControls.showingSheet || trackPendingAddToPlaylist != null || showCreatePlaylist,
-                        onFavorite = ::toggleFavorite
-                    ) { page, arg ->
-                        when (page) {
-                            HexPage.SEARCH, HexPage.LIBRARY -> {
-                                recommendations.cancelPending()
-                                hexSearch = page == HexPage.SEARCH
-                                hexLibrary = true
-                            }
-                            HexPage.FAVORITES, HexPage.LOCAL -> {
-                                val id = if (page == HexPage.LOCAL) localPlaylistId else favoritesPlaylistId
-                                activePlaylist = playlists.firstOrNull { it.id == id }
-                                if (activePlaylist == null) hexLibrary = true
-                            }
-                            HexPage.DAILY -> recommendations.openDaily()
-                            HexPage.PULSE -> recommendations.startPulse()
-                            HexPage.PLAYER -> if (playbackState.currentTrack == null) hexLibrary = true else previewPlayer(false)
-                            HexPage.ARTIST -> playbackState.currentTrack?.let { artistTrack = it }
-                            HexPage.MENU -> playbackState.currentTrack?.let(queueControls.openMenu)
-                            HexPage.DESK -> showDeskMode = true
-                            HexPage.QUEUE -> showQueue = true
-                            HexPage.DIARY, HexPage.CALENDAR -> {
-                                selectedCalendarDate = runCatching { java.time.LocalDate.parse(arg) }
-                                    .getOrDefault(java.time.LocalDate.now()).toString()
-                                if (page == HexPage.DIARY) diaryEditorRequest = DiaryEditorRequest(selectedCalendarDate)
-                                else currentTab = MainTab.CALENDAR
-                            }
-                            HexPage.ACCOUNTS -> currentTab = MainTab.ACCOUNTS
-                            HexPage.DIAGNOSTICS -> showDiagnostics = true
-                            HexPage.SETTINGS -> {
-                                openAscii = false
-                                settingsState.removeState("settings")
-                                currentTab = MainTab.SETTINGS
-                            }
+                        covered = showSplash || showQueue || activeLoginSource != null || showDeskMode ||
+                            queueControls.showingSheet || artistTrack != null,
+                        deck = deck,
+                        // Position ticks never rebuild page handlers or serialize a full song list.
+                        sources = remember(recommendations, accounts, favoriteTrackIds, playlists,
+                            localPlaylistId, favoritesPlaylistId, isScanningLocal, localImportStatus) {
+                            HexSources(recommendations, accounts, favoriteTrackIds, playlists,
+                                localPlaylistId, favoritesPlaylistId, isScanningLocal, localImportStatus,
+                                ::toggleFavorite, { activeLoginSource = it }, ::refreshAccounts,
+                                ::requestLocalScan, { pickLocalFilesLauncher.launch(arrayOf("audio/*")) },
+                                { showDeskMode = true })
                         }
+                    ) { fallback, _ ->
+                        if (fallback == HexPage.SETTINGS) currentTab = MainTab.SETTINGS else hexLibrary = true
                     }
 
                     else -> {
                         Box(modifier = Modifier.fillMaxSize()) {
                             when (currentTab) {
                                 MainTab.HOME -> HomeScreen(
-                                    startInSearch = hex && hexSearch,
+                                    startInSearch = false,
                                     tracks = tracks,
                                     playlists = playlists,
                                     favoriteTrackIds = favoriteTrackIds,
@@ -784,10 +773,7 @@ class MainActivity : ComponentActivity() {
                                             openAscii = false
                                             settingsState.removeState("settings")
                                         }
-                                        if (hex) {
-                                            hexSearch = false
-                                            hexLibrary = false
-                                        }
+                                        if (hex) hexLibrary = false
                                         currentTab = MainTab.entries[it]
                                     }
                                 )
@@ -796,6 +782,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                if (showDeskMode && inHex) {
+                    fun returnToFace(route: String) {
+                        showDeskMode = false
+                        if (deck.layers(deck.focus).lastOrNull()?.route != route) deck.push(deck.focus, route)
+                    }
+                    DeskModeScreen(
+                        state = playbackState,
+                        appearance = appearance,
+                        onExit = { showDeskMode = false },
+                        onOpenSettings = { returnToFace("DESK") },
+                        onOpenAscii = { returnToFace("ASCII") },
+                        onTogglePlayPause = { player.togglePlayPause() },
+                        onPrevious = { player.playPrevious() },
+                        onNext = { player.playNext() },
+                        onSeekTo = { player.seekTo(it) },
+                        onCycleLoop = { player.cycleLoopMode() },
+                        onOpenQueue = { returnToFace("QUEUE") }
+                    )
+                }
                 if (optical) OpticalMarks()
 
                 artistTrack?.let { track ->
@@ -883,18 +888,7 @@ class MainActivity : ComponentActivity() {
                     LocalImportDialog(
                         isScanning = isScanningLocal,
                         statusMessage = localImportStatus,
-                        onScanDevice = {
-                            val perm = if (Build.VERSION.SDK_INT >= 33) {
-                                Manifest.permission.READ_MEDIA_AUDIO
-                            } else {
-                                Manifest.permission.READ_EXTERNAL_STORAGE
-                            }
-                            if (ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED) {
-                                startMediaStoreScan()
-                            } else {
-                                audioPermLauncher.launch(perm)
-                            }
-                        },
+                        onScanDevice = ::requestLocalScan,
                         onPickFiles = {
                             pickLocalFilesLauncher.launch(arrayOf("audio/*"))
                         },

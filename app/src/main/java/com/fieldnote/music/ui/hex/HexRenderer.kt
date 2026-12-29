@@ -29,8 +29,11 @@ internal class HexRenderer {
         port?.postMessage(WebMessage("$key|$value"))
     }
 
-    fun applyColor(hex: String) {
-        if (ready) deliver("color", org.json.JSONObject.quote(hex))
+    /** Ask the view for one system tick. Android still honours the user's vibration settings. */
+    fun seat() {
+        if (ready && !failed && packets["visible"] == "true") {
+            surface?.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }
     }
 
     fun active(value: Boolean) {
@@ -90,7 +93,7 @@ internal class HexRenderer {
                         override fun onMessage(channel: WebMessagePort, message: WebMessage) {
                             if (local !== port || surface !== view || failed) return
                             val text = message.data ?: return
-                            if (text.length > 512) return
+                            if (text.length > (if (text.startsWith("action|")) 32840 else 512)) return
                             if (!ready && text == "ready|") {
                                 ready = true
                                 packets.forEach { (k, v) -> deliver(k, v) }

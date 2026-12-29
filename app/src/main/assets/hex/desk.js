@@ -2,17 +2,13 @@ function makeDesk(el){
  const modes={desk:'时钟',photo:'相片',video:'视频',ascii:'字符画',cover:'封面'}
  const button=(id,title,body)=>'<button type="button" class="cursor-interaction" data-desk="'+id+'" aria-label="'+title+'">'+body+'</button>'
  const glyph=path=>'<svg width="32" height="32" aria-hidden="true" viewBox="0 0 24 24"><path stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="'+path+'"/></svg>'
- const menu=Object.entries(modes).map(([key,label])=>button(key,label,key.toUpperCase()+'<span>'+label+'</span>')).join('')
  const buttons=button('mode','切换桌搭模式','<b>DESK</b>'+glyph('M6 9l6 6 6-6'))+
   button('load','选择本地图片或视频',glyph('M13 4H5Q3 4 3 6V18Q3 20 5 20H19Q21 20 21 18V11M3 17L10 10 20 20M19 2V8M16 5H22'))+
   button('hide','隐藏桌搭信息',glyph('M2 12Q12 -3 22 12Q12 27 2 12M15 12A3 3 0 1 1 9 12 3 3 0 1 1 15 12'))
- const footer='<div class="hdfooter">'+button('full','全屏桌搭','全屏桌搭 ↗')+button('close','返回顶屏','返回')+'</div>'
- el.insertAdjacentHTML('beforeend','<div class="hdframe"><canvas width="1200" height="1040"></canvas><div class="hdosd"><div class="hddate"></div><time></time><div class="hdtune"></div><div class="hdtune hdlyric"></div><div class="hdmeter"><span></span></div><div class="hdkeys">'+buttons+'</div></div><div class="hdopts" hidden>'+menu+footer+'</div><div class="hdnote" role="status"></div></div>')
+ el.insertAdjacentHTML('beforeend','<div class="hdframe"><canvas width="1200" height="1040"></canvas><div class="hdosd"><div class="hddate"></div><time></time><div class="hdtune"></div><div class="hdtune hdlyric"></div><div class="hdmeter"><span></span></div><div class="hdkeys">'+buttons+'</div></div><div class="hdnote" role="status"></div></div>')
  const $=query=>el.querySelector('.hdframe '+query)
- const frame=el.querySelector('.hdframe'),hud=$('.hdosd'),options=$('.hdopts'),note=$('.hdnote')
+ const frame=el.querySelector('.hdframe'),hud=$('.hdosd'),note=$('.hdnote')
  const tune=$('.hdtune'),line=$('.hdlyric')
- $('.hdfooter').style.cssText='display:flex;align-items:center;justify-content:space-between'
- $('[data-desk=full]').style.cssText='height:46px;color:#ffb979'
  line.style.cssText='top:324px;font-size:21px;color:#ffdfbc'
  hud.insertAdjacentHTML('afterend',button('show','恢复桌搭信息',''))
  const show=$('[data-desk=show]'),canvas=$('canvas'),g=canvas.getContext('2d'),meter=$('.hdmeter span')
@@ -106,7 +102,6 @@ function makeDesk(el){
   }
   frame.classList.toggle('hdmedia',mode!=='desk'||!!photo)
   $('.hdkeys b').textContent=mode.toUpperCase()
-  for(const btn of options.querySelectorAll('button'))btn.setAttribute('aria-pressed',String(btn.dataset.desk===mode))
  }
  function toast(msg){
   clearTimeout(timer);note.textContent=msg
@@ -177,17 +172,9 @@ function makeDesk(el){
   if(dirty)showMedia()
  }
  function tap(id){
-  if(id==='mode'){options.hidden=!options.hidden;return}
-  options.hidden=true
+  if(id==='mode'){openPage('DESK');return}
   if(id==='hide'||id==='show'){hud.hidden=id==='hide';show.hidden=!hud.hidden;return}
-  if(id==='full'){send('desk');return}
-  if(id==='load'||(id==='photo'||id==='video')&&!paths[id]){
-   send('pick',id==='load'?'any':id)
-  }else if(Object.prototype.hasOwnProperty.call(modes,id)){
-   if(mode==='video'&&id===mode)unload()
-   mode=id;send('mediaMode',mode);showMedia()
-   if(mode==='video'&&quiet)toast('低动态模式，显示静帧')
-  }
+  if(id==='load')send('pick','any')
  }
  function update(shown,reducedMotion){
   visible=shown;quiet=reducedMotion

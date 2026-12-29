@@ -257,7 +257,7 @@ internal fun imageTitle(path: String?, empty: String): String = when {
     else -> "本机图片"
 }
 
-private fun savePhoto(context: Context, uri: Uri, ascii: Boolean): File {
+internal fun savePhoto(context: Context, uri: Uri, ascii: Boolean): File {
     val source = ImageDecoder.createSource(context.contentResolver, uri)
     val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         val sample = maxOf(info.size.width, info.size.height) / 2048f

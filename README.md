@@ -10,12 +10,18 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.8.4 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.8.4/fieldnote-music-v0.8.4.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.4) · [上一版 v0.8.3](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.3)
+- **Android 10 及以上** · [下载 v0.9.0 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.9.0/fieldnote-music-v0.9.0.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.0) · [上一版 v0.8.4](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.4)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
+
+### v0.9.0 · HEX FLIP 翻转屏
+
+在「设置 → 切换框架」选 **HEX**。点每日推荐、心动模式或其他入口，当前屏幕会翻到背面。用屏幕返回箭头或系统返回键逐层翻回。曲库、播放、队列、日历、账号、机身、顶屏和底部刻盘在本次会话中各自保留页面和列表位置。
+
+在列表中纵滑浏览，横拨换面。拖动机身边缘翻到顶底，双指可以转动、缩放和调整倾角。登录、系统选文件和主动打开的全屏桌搭仍使用原生窗口。[查看八面操作说明](docs/releases/v0.9.0.md)
 
 ### v0.8.4 · HEX 悬浮播放器
 
@@ -61,7 +67,7 @@
 
 不同音源提供的简介、作品数量和播放权限会有差异。单个音源暂不可用时仍可浏览其余结果。旧歌单缺少歌手标识时会尝试按原曲目查询，无法确认时可以手动选择。
 
-[v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
+[v0.9.0 HEX FLIP 翻转屏](docs/releases/v0.9.0.md) · [v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
 
 ### 选择界面风格
 
@@ -142,6 +148,13 @@ npm run tauri dev
 ### Android · Kotlin、Jetpack Compose、Media3
 
 用 Android Studio 打开仓库根目录，配置 JDK 17 和 Android SDK 35。当前 Debug 构建需要 `app/fieldnote-debug.keystore`。配置好签名后，可运行 `app` 模块，或在仓库根目录执行 `gradle assembleDebug`。
+
+HEX 的页面与返回逻辑包含在 `gradle :app:testDebugUnitTest` 中。已安装 Python Playwright 和 Chromium 的环境还可以在仓库根目录执行以下离线触控测试。脚本加载 APK 使用的前端资源，在本机模拟 Android 消息通道，不需要登录。
+
+```bash
+python tools/check_hex_flip.py
+python tools/check_hex_flip.py --fallback
+```
 
 ### Android 发布
 
