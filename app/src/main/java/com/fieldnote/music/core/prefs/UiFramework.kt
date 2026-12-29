@@ -153,7 +153,7 @@ enum class UiFramework(
     VOID_SHARDS("void_shards", "虚空碎忆", "VOID SHARDS · 冷暖棱镜与无框光学 HUD",
         ThemePreset.VOID_SHARDS, AccentPreset.VOID_SHARDS, CoverStyle.SQUARE_CASE,
         FrameStyle.ANODIZED_BLACK, LyricBgStyle.CLEAN, ProgressStyle.CALIPER, 0, 180),
-    HEX("hex", "HEX", "悬浮六棱柱 · 顶面桌搭与底面回听转盘",
+    HEX("hex", "HEX", "磁悬浮底座 · HEX、CUBE 与 TAPE 换装",
         ThemePreset.HEX, AccentPreset.HEX, CoverStyle.VINYL_RECORD,
         FrameStyle.BRUSHED_SILVER, LyricBgStyle.CLEAN, ProgressStyle.CALIPER, 8, 170);
 

@@ -80,6 +80,7 @@ internal fun HexScreen(
                 else Toast.makeText(app, "请先播放可定位的歌曲", Toast.LENGTH_SHORT).show()
             }
             "recall" -> memory.recall(arg)
+            "graphics" -> host.graphics(arg)
             "pose" -> if (HexProtocol.validPose(arg)) prefs.edit().putString("pose", arg).apply()
         }
     }

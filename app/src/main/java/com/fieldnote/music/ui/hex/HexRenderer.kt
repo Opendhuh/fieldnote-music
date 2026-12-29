@@ -17,6 +17,25 @@ internal class HexRenderer {
     private var port: WebMessagePort? = null
     private var surface: WebView? = null
     private var ready = false
+    private val graphicsTimes = mutableMapOf<String, Long>()
+
+    // Rate-limit each known condition independently. A renderer can never
+    // append arbitrary page text, media URLs or shader source to the log.
+    fun graphics(event: String) {
+        val description = when (event) {
+            "down" -> "持续慢帧，降低金属层分辨率"
+            "up" -> "帧率稳定，恢复金属层分辨率"
+            "lost" -> "WebGL 上下文中断，启用简化机身"
+            "restored" -> "WebGL 上下文已恢复"
+            "fallback" -> "当前使用简化机身"
+            else -> return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - (graphicsTimes[event] ?: -60_000L) < 60_000L) return
+        graphicsTimes[event] = now
+        if (event == "lost") FieldnoteLogger.w("HEX", description) else FieldnoteLogger.i("HEX", description)
+    }
+
     private val packets = mutableMapOf<String, String>()
     var failed = false
         private set
@@ -93,7 +112,12 @@ internal class HexRenderer {
                         override fun onMessage(channel: WebMessagePort, message: WebMessage) {
                             if (local !== port || surface !== view || failed) return
                             val text = message.data ?: return
-                            if (text.length > (if (text.startsWith("action|")) 32840 else 512)) return
+                            val limit = when {
+                                text.startsWith("action|") -> 32840
+                                text.startsWith("pose|") -> HexProtocol.MAX_POSE_SIZE + 5
+                                else -> 512
+                            }
+                            if (text.length > limit) return
                             if (!ready && text == "ready|") {
                                 ready = true
                                 packets.forEach { (k, v) -> deliver(k, v) }

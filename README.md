@@ -10,12 +10,20 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.9.0 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.9.0/fieldnote-music-v0.9.0.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.0) · [上一版 v0.8.4](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.8.4)
+- **Android 10 及以上** · [下载 v0.9.1 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.9.1/fieldnote-music-v0.9.1.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.1) · [上一版 v0.9.0](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.0)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
+
+### v0.9.1 · HEX DOCK 磁悬浮底座
+
+![HEX 六棱柱和 CUBE 方形机身悬浮在底座上方，TAPE 磁带机停在底座上](docs/images/hex-dock.webp)
+
+在「设置 → 切换框架」选择 **HEX**。长按底座约半秒，播放器会降落。左右拨底座换成六棱柱 HEX、方形 CUBE 或磁带机 TAPE。点型号切工艺，点圆形色样换颜色，点「↑ 发射」恢复悬浮。换机身时沿用原来的播放队列和各屏页面。
+
+优化了旋转时的机壳反光和面板亮度变化。想保留纯悬浮画面，可以到「机身 → 更多」隐藏底座。[三款机身与操作说明](docs/android-hex-dock.md)
 
 ### v0.9.0 · HEX FLIP 翻转屏
 
@@ -67,7 +75,7 @@
 
 不同音源提供的简介、作品数量和播放权限会有差异。单个音源暂不可用时仍可浏览其余结果。旧歌单缺少歌手标识时会尝试按原曲目查询，无法确认时可以手动选择。
 
-[v0.9.0 HEX FLIP 翻转屏](docs/releases/v0.9.0.md) · [v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
+[v0.9.1 HEX DOCK 磁悬浮底座](docs/releases/v0.9.1.md) · [v0.9.0 HEX FLIP 翻转屏](docs/releases/v0.9.0.md) · [v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
 
 ### 选择界面风格
 
@@ -81,7 +89,7 @@
 | 实验器材 | 冰川实验室、复古示波器 | 透明光盘、双卷轴与示波曲线 |
 | 构成主义与极繁主义 | 红楔、繁花剧场 | 斜轴切歌、拱形舞台与花饰 |
 | 未来主义与粗野主义 | 光轨、粗印 | 环轨进度、粗边与分段切换 |
-| 悬浮硬件 | HEX | 六面触控机身、顶面桌搭屏、底面记忆刻盘 |
+| 悬浮硬件 | HEX | 磁悬浮底座、三款可换机身、桌搭屏、记忆刻盘 |
 | 光学 | 虚空碎忆 | 封面碎片、弧形星尘带、冷暖光幕与无框播放控件 |
 
 ### MK-I 曲库与双 UR 卡片
@@ -154,7 +162,11 @@ HEX 的页面与返回逻辑包含在 `gradle :app:testDebugUnitTest` 中。已�
 ```bash
 python tools/check_hex_flip.py
 python tools/check_hex_flip.py --fallback
+python tools/check_hex_dock.py
+python tools/check_hex_dock.py --fallback
 ```
+
+另可运行 `python tools/check_hex_optics.py` 离线检查机壳中心是否有透明空帧，并测量转动时的背光变化。添加 `--reference` 并指定旧版的 `app/src/main/assets/hex` 目录，可以在同一设备上比较两个版本。
 
 ### Android 发布
 

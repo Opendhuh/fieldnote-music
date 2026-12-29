@@ -15,7 +15,8 @@ internal enum class HexPage {
 internal object HexProtocol {
     const val ORIGIN = "https://hex.local"
     const val INDEX = "$ORIGIN/index.html"
-    val assets = setOf("index.html", "hex.css", "device.js", "screens.js", "desk.js", "dial.js", "finish.js", "motion.js", "flip.js", "flip.css")
+    val assets = setOf("index.html", "hex.css", "device.js", "screens.js", "desk.js", "dial.js", "finish.js", "motion.js", "flip.js", "flip.css",
+        "models.js", "models.css", "station.js", "station.css")
 
     fun status(state: PlaybackUiState, liked: Boolean) = buildJsonObject {
         val song = state.currentTrack
@@ -83,16 +84,42 @@ internal object HexProtocol {
         return if (id != target && order.index(id) >= 0 && order.index(target) >= 0) id to target else null
     }
 
-    // Only numeric camera state and local finishes belong in persistent preferences.
+    const val MAX_POSE_SIZE = 768
+    private val rgb = Regex("#[a-fA-F0-9]{6}")
+    private val basics = setOf("q", "scale", "shell", "finish", "color", "soft")
+    private fun JsonElement.number() = jsonPrimitive.takeUnless { it.isString }?.double ?: Double.NaN
+    private fun JsonElement.flag() = jsonPrimitive.takeUnless { it.isString }?.boolean
+    private fun JsonElement.index() = jsonPrimitive.takeUnless { it.isString }?.int ?: -1
+    private fun appearance(shell: JsonElement, finish: JsonElement, tint: JsonElement) =
+        rgb.matches(shell.jsonPrimitive.content) && finish.index() in 0..5 && tint.index() in 0..2
+
+    // Legacy HEX poses remain readable. A saved dock contains only mechanical
+    // state. Never restore a transition, a URL, a track or an arbitrary page.
     fun validPose(value: String): Boolean = runCatching {
-        if (value.length > 480) return false
+        if (value.length > MAX_POSE_SIZE) return false
         val data = Json.parseToJsonElement(value).jsonObject
-        if (data.keys != setOf("q", "scale", "shell", "finish", "color", "soft")) return false
-        val rotation = data.getValue("q").jsonArray
-        rotation.size == 4 && rotation.sumOf { val v = it.jsonPrimitive.double; v * v } in 0.99..1.01 &&
-            data.getValue("scale").jsonPrimitive.double in 0.74..1.86 &&
-            data.getValue("shell").jsonPrimitive.content.matches(Regex("#[a-fA-F0-9]{6}")) &&
-            data.getValue("finish").jsonPrimitive.int in 0..5 && data.getValue("color").jsonPrimitive.int in 0..2 &&
-            data.getValue("soft").jsonPrimitive.booleanOrNull != null
+        if (data.keys != basics && data.keys != basics + "rack") return false
+        val q = data.getValue("q").jsonArray
+        if (q.size != 4 || q.sumOf { val v = it.number(); v * v } !in 0.99..1.01 ||
+            data.getValue("scale").number() !in 0.74..1.86 || data.getValue("soft").flag() == null ||
+            !appearance(data.getValue("shell"), data.getValue("finish"), data.getValue("color"))) return false
+        val rack = data["rack"]?.jsonObject ?: return true
+        if (rack.keys != setOf("model", "visible", "parked", "yaw", "profiles", "banks")) return false
+        val visible = rack.getValue("visible").flag() ?: return false
+        val parked = rack.getValue("parked").flag() ?: return false
+        if (parked && !visible || rack.getValue("yaw").number() !in -180.0..180.0) return false
+        val body = rack.getValue("model").index()
+        val profiles = rack.getValue("profiles").jsonArray
+        if (body !in 0..2 || profiles.size != 3 || profiles.any {
+            val parts = it.jsonArray
+            parts.size != 3 || !appearance(parts[0], parts[1], parts[2])
+        }) return false
+        if (profiles[body].jsonArray != listOf(data["shell"], data["finish"], data["color"])) return false
+        val banks = rack.getValue("banks").jsonArray
+        if (banks.size != 3) return false
+        val ids = banks.map { bank -> bank.jsonArray.map { it.index() } }
+        ids[0] == listOf(1, 2, 3, 4, 5, 0) &&
+            ids[1].size == 4 && ids[1].distinct().size == 4 && ids[1].all { it in 0..5 } &&
+            ids[2].size == 2 && ids[2][0] != ids[2][1] && ids[2].all { it in 0..7 }
     }.getOrDefault(false)
 }

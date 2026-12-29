@@ -63,6 +63,7 @@ uniform mat3 rot;
 uniform vec2 camera;
 uniform vec3 alloy,accent;
 uniform int finish;
+uniform int form;
 float sat(float a){return clamp(a,0.,1.);}
 float noise2(vec2 x){
  vec3 a=fract(x.xyx*vec3(.1031,.103,.0973));
@@ -73,21 +74,38 @@ float rounded(vec2 p, vec2 b, float r) {
  vec2 q=abs(p)-b+r;
  return length(max(q,0.))+min(max(q.x,q.y),0.)-r;
 }
+// Filter analytic machining marks by the projected pixel footprint. The fallback
+// shader uses a conservative constant on WebViews without standard derivatives.
+float footprint(float v){
+#ifdef AA
+ return max(.92,fwidth(v));
+#else
+ return 1.7;
+#endif
+}
 float line(float d,float edge){
- return 1.-smoothstep(edge-.57,edge+.57,abs(d));
+ float px=footprint(d);
+ float feather=.59*px;
+ return (1.-smoothstep(edge-feather,edge+feather,abs(d)))*min(1.,(edge+.4)*1.45/px);
+}
+float brushed(vec2 p) {
+ vec2 i=floor(p), f=fract(p);
+ f=f*f*(3.-2.*f);
+ return mix(mix(noise2(i),noise2(i+vec2(1,0)),f.x),
+            mix(noise2(i+vec2(0,1)),noise2(i+1.),f.x),f.y);
 }
 // Reflect the moving chassis against a fixed studio of broad, graduated softboxes.
 vec3 rig(vec3 R,float blur){
  float x=R.x+.21*R.y,y=R.y-.12*R.x;
  float left=1.-smoothstep(.095,.12+blur,abs(x+.54));
  float ceiling=1.-smoothstep(.16,.20+blur,abs(y+.66));
- float strip=1.-smoothstep(.016,.033+blur*.48,abs(x-.52));
+ float strip=1.-smoothstep(.021,.082+blur*.48,abs(x-.52));
  float right=1.-smoothstep(.06,.15+blur,abs(x-.84));
  float floorLight=smoothstep(.22,.87,y);
  vec3 val=vec3(.11,.126,.16)+vec3(.15,.163,.18)*(.5-.5*y);
  val+=vec3(.72,.79,.89)*left*(.6-.38*y);
  val+=vec3(.91,.91,.92)*ceiling*(.8+.3*x);
- val+=vec3(1.,.925,.83)*(strip*.82+right*.54)*(.75+.24*y);
+ val+=vec3(1.,.925,.83)*(strip*.64+right*.54)*(.75+.24*y);
  val+=vec3(.53,.37,.28)*floorLight;
  return val;
 }
@@ -101,14 +119,15 @@ void main(){
  vec3 r=reflect(-view,n);
  vec3 light=normalize(vec3(-.5,-.9,.65));
  float bright=.57+.29*dot(n,light)+.16*dot(n,normalize(vec3(.76,-.28,.52)));
- float scatter=noise2(floor(uv*1.22));
- float grain=noise2(floor(vec2(uv.x*.027,uv.y*1.5)));
+ float ux=footprint(uv.x),uy=footprint(uv.y);
+ float scatter=brushed(uv*.58)*(1.-smoothstep(1.4,3.6,max(ux,uy)));
+ float grain=brushed(vec2(uv.x*.026,uv.y*.74))*(1.-smoothstep(1.1,3.1,uy));
  float satin=.18;
  if(finish==1)satin=.29;
  if(finish==2)satin=.49;
  if(finish==3)satin=.42;
  if(finish==4)satin=.11;
- if(finish==5)satin=.025;
+ if(finish==5)satin=.135;
  vec3 env=rig(r,satin);
  vec3 base=alloy;
  vec3 col;
@@ -119,17 +138,30 @@ void main(){
  }else if(finish==2){
    col=base*(.88*bright+.15*env)+env*.06+scatter*.125;
  }else if(finish==3){
-   col=base*(bright*1.04+.055*env)+env*.038+scatter*.066+.033*noise2(floor(uv*.43));
+   col=base*(bright*1.04+.055*env)+env*.038+scatter*.066+.032*brushed(uv*.31)*(1.-smoothstep(2.,5.,max(ux,uy)));
  }else if(finish==4){
    col=base*(bright*1.08+.07*env)+pow(env,vec3(2.15))*.24+scatter*.008;
  }else{
    col=mix(base,vec3(1.),.23)*env*1.29+base*.06;
  }
  col+=rim*vec3(.22,.24,.27);
- if(m>2.5){ // turned edge and seal
+ if(form!=0 && m<2.5) {
+   // The radio and cassette use a broad fascia and a continuous wrap-around
+   // brushed bumper. Only the hexagon has a seam at every second facet.
+   if(m>1.5){
+     vec2 halfSize=form==1?vec2(242.,242.):vec2(229.,77.);
+     float rail=rounded(uv,halfSize-16.,form==1?24.:11.);
+     col-=.18*line(rail,.95);
+     col+=.14*line(rail+1.6,.85);
+   }else{
+     float seam=abs(uv.y)-(form==1?211.:283.);
+     col-=.12*line(seam,.76);
+     col+=.14*line(seam-1.5,.74);
+   }
+ }else if(m>2.5){ // turned edge and seal
    if(m>4.5)col=vec3(.038,.041,.052)+env*.062;
    else if(m>3.5)col=alloy*.25+vec3(.03)+env*.09;
-   else col=rig(r,.06)*mix(base,vec3(.96),.78)+vec3(.11);
+   else col=rig(r,.125)*mix(base,vec3(.96),.78)+vec3(.11);
  }else if(m>1.5){ // end plates
    if(m>2.1){
     float radius=length(uv);
@@ -150,7 +182,7 @@ void main(){
    float led=rounded(uv-vec2(0.,-158.),vec2(2.75,48.),2.7);
    col+=accent*exp(-max(led,0.)*.32)*.42;
    col=mix(col,mix(accent,vec3(1.),.4),1.-smoothstep(-.8,.8,led));
-   if(x<5.5&&y>109.&&y<192.)col+=.083+.12*cos((y-109.)*1.34);
+   if(x<5.5&&y>109.&&y<192.)col+=.083+.092*cos((y-109.)*1.34)*(1.-smoothstep(1.15,2.7,uy));
    col+=.07*line(x-6.5,.5)*(1.-step(0.,d));
  }else{
    float d=rounded(uv+vec2(0.,13.5),vec2(133.6,204.5),16.);
@@ -165,12 +197,16 @@ void main(){
 const focal=1460, radius=316, apothem=radius*Math.sqrt(3)/2, rad=Math.PI/180
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
 const xyz=(a,x,z)=>[x*Math.cos(a)+z*Math.sin(a),z*Math.cos(a)-x*Math.sin(a)]
-const rim=[]
+const hexRim=[]
 for(let i=0;i<6;i++){
- for(const x of [-141,141])rim.push(xyz(i*60*rad,x,apothem))
+ for(const x of [-141,141])hexRim.push(xyz(i*60*rad,x,apothem))
 }
 const shellCanvas=get('.caseGL')
 let gpu=null
+function renderNotice(event){
+ // Only bounded event identifiers cross into the diagnostics log.
+ send('graphics',event)
+}
 function makeMetal(){
  const gl=shellCanvas.getContext('webgl',{alpha:true,antialias:true,depth:true,powerPreference:'low-power',preserveDrawingBuffer:false})
  if(!gl)return null
@@ -183,73 +219,90 @@ function makeMetal(){
   gl.attachShader(program,sh);gl.deleteShader(sh)
  }
  compile(gl.VERTEX_SHADER,skinVertex)
- compile(gl.FRAGMENT_SHADER,skinFragment)
+ const derivatives=gl.getExtension('OES_standard_derivatives')
+ compile(gl.FRAGMENT_SHADER,(derivatives?'#extension GL_OES_standard_derivatives : enable\n#define AA\n':'')+skinFragment)
  gl.linkProgram(program)
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
  gl.useProgram(program)
- // Extrude a stepped profile around a clipped hexagon. Each corner has its
- // own milled spine. Separate normals on the small shoulders catch edge light.
- const mesh=[]
- const bands=[
-  [-250,7,3],[-249.5,5.2,3],[-247,1.6,3],[-245,0,0],
-  [-239,0,3],[-238.2,.9,5],[-236.6,.9,3],[-235.8,0,0],
-  [224,0,3],[225.2,1.2,5],[228,1.2,4],[229.4,0,0],
-  [239,0,5],[240,0,0],[245,0,3],[247,1.6,3],[249.5,5.2,3],[250,7,3]
- ]
- for(let f=0;f<12;f++){
-  const a=rim[f],b=rim[(f+1)%12],sin=Math.sin(f*30*rad),cos=Math.cos(f*30*rad)
-  const ap=a[0]*sin+a[1]*cos,half=(b[0]*cos-b[1]*sin)
-  for(let k=0;k<bands.length-1;k++){
-   const [y0,r0,tag]=bands[k],[y1,r1]=bands[k+1]
-   const slope=(r1-r0)*ap/(apothem*(y1-y0))
-   const normal=[sin,slope,cos]
-   const vertex=(p,h,d,u)=>[p[0]*(1-d/apothem),h,p[1]*(1-d/apothem),...normal,u,h,tag||f%2]
-   const a0=vertex(a,y0,r0,-half),b0=vertex(b,y0,r0,half),a1=vertex(a,y1,r1,-half),b1=vertex(b,y1,r1,half)
-   mesh.push(...a0,...b0,...b1,...a0,...b1,...a1)
-  }
-  for(let sign of [-1,1]){
-   for(const point of [[0,0],a,b]){
-    const [x,z]=point.map(c=>c*(1-7/apothem))
-    mesh.push(x,250*sign,z,0,sign,0,x,z,sign>0?2.2:2)
+ let uploaded=null,count=0
+ const buffer=gl.createBuffer()
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
+ function upload(body){
+  const rim=body.rim
+  // Extrude the stepped profile along the current rim. Separate normals
+  // on each shoulder catch edge light without moving the logical screens.
+  const mesh=[]
+  const bands=[
+   [-250,7,3],[-249.5,5.2,3],[-247,1.6,3],[-245,0,0],
+   [-239,0,3],[-238.2,.9,5],[-236.6,.9,3],[-235.8,0,0],
+   [224,0,3],[225.2,1.2,5],[228,1.2,4],[229.4,0,0],
+   [239,0,5],[240,0,0],[245,0,3],[247,1.6,3],[249.5,5.2,3],[250,7,3]
+  ]
+  const inset=body.id===2?208:body.depth
+  const stretch=body.halfHeight/250
+  for(let f=0;f<rim.length;f++){
+   const a=rim[f],b=rim[(f+1)%rim.length]
+   const length=Math.hypot(b[0]-a[0],b[1]-a[1])
+   const sin=(a[1]-b[1])/length,cos=(b[0]-a[0])/length
+   const ap=a[0]*sin+a[1]*cos,half=length*.5
+   for(let k=0;k<bands.length-1;k++){
+    const [y0,r0,tag]=bands[k],[y1,r1]=bands[k+1]
+    const slope=(r1-r0)*ap/(inset*(y1-y0)*stretch)
+    const normal=[sin,slope,cos]
+    const vertex=(p,h,d,u)=>[p[0]*(1-d/inset),h*stretch,p[1]*(1-d/inset),...normal,u,h*stretch,tag||(body.id===0?f%2:0)]
+    const a0=vertex(a,y0,r0,-half),b0=vertex(b,y0,r0,half),a1=vertex(a,y1,r1,-half),b1=vertex(b,y1,r1,half)
+    mesh.push(...a0,...b0,...b1,...a0,...b1,...a1)
+   }
+   for(let sign of [-1,1]){
+    for(const point of [[0,0],a,b]){
+     const [x,z]=point.map(c=>c*(1-7/inset))
+     mesh.push(x,body.halfHeight*sign,z,0,sign,0,x,z,sign>0?2.2:2)
+    }
    }
   }
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW)
+  gl.uniform1i(u.form,body.id)
+  count=mesh.length/9
+  uploaded=body
  }
- const buffer=gl.createBuffer()
- gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(mesh),gl.STATIC_DRAW)
  ;['pos','nor','info'].forEach((k,i)=>{
   const id=gl.getAttribLocation(program,k)
   gl.enableVertexAttribArray(id)
   gl.vertexAttribPointer(id,3,gl.FLOAT,false,36,i*12)
  })
  const u={}
- for(const name of ['rot','lens','camera','alloy','accent','finish'])u[name]=gl.getUniformLocation(program,name)
+ for(const name of ['rot','lens','camera','alloy','accent','finish','form'])u[name]=gl.getUniformLocation(program,name)
  gl.enable(gl.DEPTH_TEST)
  gl.clearColor(0,0,0,0)
  gl.uniform2f(u.camera,focal,apothem)
  return {
   material(){gl.uniform3fv(u.alloy,rgb(s.shell));gl.uniform3fv(u.accent,rgb(panelHex()));gl.uniform1i(u.finish,s.finish)},
   draw(R,z,x,y,w,h){
+   if(uploaded!==body)upload(body)
    const d=Math.min(devicePixelRatio||1,2.4,1640/Math.max(w,h))*resolution
-   const W=Math.round(w*d),H=Math.round(h*d)
+   const W=Math.max(1,Math.round(w*d)),H=Math.max(1,Math.round(h*d))
    if(shellCanvas.width!==W||shellCanvas.height!==H){
-    shellCanvas.width=W;shellCanvas.height=H;gl.viewport(0,0,W,H)
+    if(shellCanvas.width!==W)shellCanvas.width=W
+    if(shellCanvas.height!==H)shellCanvas.height=H
+    gl.viewport(0,0,W,H)
    }
    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
    gl.uniformMatrix3fv(u.rot,false,R)
    gl.uniform4f(u.lens,2*z/w,-2*z/h,2*x/w,-2*y/h)
-   gl.drawArrays(gl.TRIANGLES,0,mesh.length/9)
+   gl.drawArrays(gl.TRIANGLES,0,count)
   }
  }
 }
 function boot(){
  try{gpu=makeMetal();gpu?.material()}catch(error){gpu=null;console.warn('HEX · fallback',error)}
  root.classList.toggle('machined',!!gpu)
+ if(!gpu)renderNotice('fallback')
  lastPose=''
 }
 shellCanvas.addEventListener('webglcontextlost',e=>{
- e.preventDefault();gpu=null;root.classList.remove('machined')
+ e.preventDefault();gpu=null;root.classList.remove('machined');fallbackChanged();lastPose='';renderNotice('lost')
 })
-shellCanvas.addEventListener('webglcontextrestored',()=>{boot();wake()})
+shellCanvas.addEventListener('webglcontextrestored',()=>{boot();fallbackChanged();if(gpu)renderNotice('restored');wake()})
 function panelHex(){return [design.accent,'#83d3bc','#e0d6c2'][s.color]}
 function refreshFinish(){
  const l=rgb(s.shell),isDark=l[0]*.26+l[1]*.64+l[2]*.1<.39
@@ -257,6 +310,7 @@ function refreshFinish(){
  root.style.setProperty('--metal',s.shell)
  root.style.setProperty('--hot',panelHex())
  root.style.setProperty('--stage',design.background)
+ root.dataset.tint=s.color
  root.dataset.finish=s.finish
  root.dataset.shell=s.shell
  gpu?.material()

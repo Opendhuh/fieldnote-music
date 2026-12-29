@@ -1,0 +1,104 @@
+/* The native-size displays are shared across all shells. Keep the fittings on
+   a separate plane, inset just behind the displays, never over the controls. */
+#fn-hex01 .unmounted{visibility:hidden!important;pointer-events:none!important}
+#fn-hex01:not([data-body=hex]) .spine,
+#fn-hex01:not([data-body=hex]) .cap-rim,
+#fn-hex01:not([data-body=hex]) .trim,
+#fn-hex01:not([data-body=hex]) .plate,
+#fn-hex01:not([data-body=hex]) .cap>.fast,
+#fn-hex01:not([data-body=hex]) .inscription{display:none}
+#fn-hex01:not([data-body=hex]) .wall{background:none;box-shadow:none}
+#fn-hex01:not([data-body=hex]) .wall>.shade{inset:35px 11px 62px;border-radius:14px}
+#fn-hex01 .backup{
+ background:var(--coat),linear-gradient(0deg,#040507a0,#2221 13%,transparent 80%,#fff4),var(--metal);
+ box-shadow:inset 0 3px 2px #fffa,inset 0 -5px 3px #000a;pointer-events:none
+}
+#fn-hex01 .accessory{pointer-events:none;color:var(--ink);font:600 12px var(--mono)}
+#fn-hex01 .module .fast{position:absolute;left:1px;top:0;width:12px;height:12px}
+#fn-hex01 .module .fast:nth-of-type(even){left:auto;right:1px}
+#fn-hex01 .module .fast:nth-of-type(n+3){top:auto;bottom:0}
+#fn-hex01 .rail{position:absolute;right:8px;width:96px;top:17px;height:395px;display:flex;flex-direction:column;justify-content:end}
+#fn-hex01 .keybank{border-radius:14px;padding:4px;display:flex;flex-direction:column;gap:3px;background:#111318;box-shadow:0 2px 1px #fffa,0 -2px 1px #000b,0 0 0 2px #292d31}
+#fn-hex01 .keybank button{
+ pointer-events:auto;font:650 16px/1 var(--ui);letter-spacing:.09em;
+ display:flex;align-items:center;padding:0 12px;gap:10px;height:49px;
+ color:#e4e6e7;background:linear-gradient(165deg,#52565b,#303238 69%,#292b30);border-radius:4px;
+ box-shadow:inset 0 1.7px .6px #95979b,0 2px 1px #000,inset 0 -2px 0 #18191c
+}
+#fn-hex01 .keybank button:first-child{border-radius:10px 10px 4px 4px}
+#fn-hex01 .keybank button:last-child{border-radius:4px 4px 10px 10px}
+#fn-hex01 .keybank button i{width:6px;height:16px;border-radius:3px;background:#151619;box-shadow:inset 0 2px 1px #000,0 1px 0 #777}
+#fn-hex01 .keybank [aria-pressed=true],#fn-hex01 .keybank .held{color:#151619;background:linear-gradient(170deg,#fff6,#fff0 38%,#39100029),var(--hot);box-shadow:inset 0 2px 1px #fffb,inset 0 -1.5px 2px #190b0199}
+#fn-hex01 .keybank [aria-pressed=true] i{background:#fff8df;box-shadow:0 0 6px #fff}
+#fn-hex01 .knob{position:absolute;top:20px;right:29px;height:56px;pointer-events:auto;width:56px;border-radius:50%;
+ background:conic-gradient(#eee,#aaa 19%,#444,#d5d6cf,#73777f,#fff,#909297,#eee);
+ box-shadow:0 1px 0 3px #17191b,0 3px 1px 3px #fff9,0 7px 7px #000a}
+#fn-hex01 .knob b{position:absolute;inset:4px;border-radius:50%;background:linear-gradient(120deg,#53555a,#151617);box-shadow:inset 0 1px 2px #fff9,0 2px 2px #000}
+#fn-hex01 .knob b:after{content:'';position:absolute;left:6px;top:19px;width:14px;height:4px;border-radius:3px;background:var(--hot);transform:rotate(22deg)}
+#fn-hex01 .knob:after{content:'';position:absolute;inset:-10px;border-radius:50%;background:repeating-conic-gradient(var(--ink) 0deg 2deg,transparent 2deg 18deg);-webkit-mask:radial-gradient(transparent 60%,#000 61%)}
+#fn-hex01 .perfs{position:absolute;bottom:4px;left:222px;right:20px;height:21px;background:radial-gradient(circle,#16171b 1.8px,#171519bb 2px,transparent 2.25px) center/7px 7px;filter:drop-shadow(0 1px 0 #ffffff50)}
+#fn-hex01 .rail-id{position:absolute;left:22px;bottom:5px;font:700 11px var(--mono);letter-spacing:1.1px;white-space:pre}
+#fn-hex01 .tape-a .rail{top:170px;height:412px}
+#fn-hex01 .tape-b .rail{top:86px;height:412px}
+#fn-hex01 .tape-a .keybank button,#fn-hex01 .tape-b .keybank button{height:47px}
+#fn-hex01 .tape-b .cass-back{position:absolute;left:20px;right:18px;top:30px;padding-bottom:8px;font:700 15px var(--mono);border-bottom:2px solid;letter-spacing:2px}
+#fn-hex01 .tape-b .cass-back b{display:inline-block;padding:6px 12px;margin-right:15px;background:var(--ink);color:var(--metal);border-radius:5px}
+#fn-hex01 .tape-b .perfs{bottom:35px;height:49px;left:22px}
+#fn-hex01 .tape-a .perfs,.tape-a .rail-id{display:none}
+#fn-hex01 .t-side,#fn-hex01 .t-end{display:flex;align-items:center;justify-content:space-evenly;letter-spacing:3px}
+#fn-hex01 .t-side{flex-direction:column}
+#fn-hex01 .t-side button,#fn-hex01 .t-end em{
+ height:95px;width:46px;border-radius:10px;pointer-events:auto;color:white;text-shadow:0 1px 2px black;
+ box-shadow:0 0 0 5px #000,0 3px 2px 6px #fffa,inset 2px 1px 3px #ddd;
+ background:repeating-linear-gradient(0deg,#373941 0 4px,#121319 5px 7px)
+}
+#fn-hex01 .t-side button:first-of-type{background:repeating-linear-gradient(0deg,#ffffff32 0 4px,#3132351a 5px 7px),var(--hot)}
+#fn-hex01 .t-side span{width:67px;height:158px;border-radius:6px;background:repeating-linear-gradient(0deg,#16171b 0 4px,transparent 4px 10px)}
+#fn-hex01 .t-end strong{height:58px;width:58px;border-radius:50%;box-shadow:inset 0 0 3px #000,0 2px 2px #fff9;background:radial-gradient(circle,#080807 34%,#777 38%,#c1c2bf 49%,#17171c 51%)}
+#fn-hex01 .t-end em{height:35px;width:75px;background:repeating-linear-gradient(90deg,#373941 0 4px,#121319 5px 7px)}
+/* Smoked polycarbonate inspection window. Spools are separate from the
+   stationary knots, guide rollers, calibrated bridge and glass reflection. */
+#fn-hex01 .cassette{position:absolute;left:9px;top:15px;width:392px;height:146px;pointer-events:auto;border-radius:18px;
+ background:linear-gradient(153deg,#333b43,#0c1015 60%,#242529);overflow:hidden;box-shadow:0 2px 2px 3px #fffc,0 -3px 1px 3px #000b,0 0 0 4px #25272c}
+#fn-hex01 .chassis{position:absolute;inset:6px;border:2px solid #84889054;border-radius:13px;background:
+ repeating-linear-gradient(105deg,transparent 0 5px,#141619 5px 8px) 50% 78%/78px 19px no-repeat,
+ linear-gradient(#84858155,#84858155) center/84px 80px no-repeat,
+ repeating-linear-gradient(90deg,transparent 0 24px,#444854 25px,#131418 29px)}
+#fn-hex01 .bridge{position:absolute;top:20px;bottom:23px;left:28px;right:28px;border-radius:39px;
+ background:linear-gradient(115deg,#8b92a6,#252938 39%,#a1a4a4 90%,#323740);
+ box-shadow:inset 0 2px 1px #fff9,0 3px 3px #000}
+#fn-hex01 .bridge:after{content:'';position:absolute;left:119px;right:119px;top:41px;height:22px;
+ background:repeating-linear-gradient(90deg,#eee9 0 1px,transparent 1px 10px) center/100% 10px no-repeat,#0b0d12;border:2px solid #202327;box-shadow:0 2px 0 #fff7;border-radius:4px}
+#fn-hex01 .belt{position:absolute;left:20px;right:20px;bottom:9px;height:24px;border-radius:0 0 17px 17px;border:3px solid #180f0e;border-top:0;box-shadow:0 1px 0 #8c6653}
+#fn-hex01 .cassette>i{position:absolute;bottom:12px;left:24px;width:16px;height:16px;border-radius:50%;background:radial-gradient(#000 20%,#bebebd 23%,#585b63 58%,#17191a 62%)}
+#fn-hex01 .cassette>i+i{left:auto;right:24px}
+#fn-hex01 .tape-ruler{position:absolute;z-index:1;display:flex;flex-direction:column;align-items:center;inset:22px 146px 20px;justify-content:space-between;
+ color:#fff;font:700 11px var(--mono);letter-spacing:0}
+#fn-hex01 .tape-ruler span{background:#0d1015;padding:4px 6px}
+#fn-hex01 .tape-ruler b{display:grid;place-items:center;color:#171719;background:var(--hot);border-radius:5px;width:34px;height:26px;font-size:21px}
+#fn-hex01 .tape-ruler em{font:700 13px var(--mono);letter-spacing:3px}
+#fn-hex01 .reel{position:absolute;top:12px;width:120px;height:120px;border-radius:50%;background:radial-gradient(#696e78,#14171a 59%,#363c48 64%,#131217 65% 68%,#838991 69%);box-shadow:0 4px 7px #000,0 -2px 1px #fff8}
+#fn-hex01 .feed{left:25px}
+#fn-hex01 .take{right:25px}
+#fn-hex01 .wind{position:absolute;inset:4px;border-radius:50%;background:repeating-radial-gradient(#261819 0 2px,#423434 2px 3px);border:2px solid #121011;box-shadow:inset 0 0 12px #000}
+#fn-hex01 .hub{position:absolute;inset:28px;border-radius:50%;background:conic-gradient(#f3f5f1,#878881,#d7d1c5,#fdfdf0,#aaa99c,#f3f5f1);box-shadow:0 2px 4px #000,inset 0 1px 0 white}
+#fn-hex01 .hub i{position:absolute;inset:4px 27px 32px;transform-origin:50% 28px;border-radius:5px;background:linear-gradient(#161616 0 42%,#494c51 45% 65%,#121314 66%)}
+#fn-hex01 .hub b{position:absolute;inset:17px;border-radius:50%;background:radial-gradient(#13151a 29%,#ebebee 32%,#616169 56%,#161718 60%);box-shadow:0 0 0 2px #292a2c}
+#fn-hex01 .glass{position:absolute;inset:0;z-index:2;border:4px solid #05080a8c;border-radius:18px;box-shadow:inset 0 0 14px 4px #03070c, inset 0 2px 1px #e7ffffa8;
+ background:linear-gradient(128deg,#f6feff3d,#8dd3ff0e 45%,transparent 45.4%,#14141e29 73%,#99a5bf38 91%,#fafafa04),
+ linear-gradient(#0f213628,#4477ad1c 70%,#0211213d)}
+
+
+#fn-hex01[data-tint="1"] .knob b{transform:rotate(72deg)}
+#fn-hex01[data-tint="2"] .knob b{transform:rotate(148deg)}
+#fn-hex01[data-body=cube] .hxdesk .fx-slot,
+#fn-hex01[data-body=cube] .hxdesk .hdframe{clip-path:inset(1% 6% round 32px)}
+#fn-hex01[data-body=cube] .hxdesk:after,#fn-hex01[data-body=cube] .hxdesk:before{clip-path:inset(0 3% round 36px);inset:-6px 10px}
+#fn-hex01[data-body=tape] .record>.disk,#fn-hex01[data-body=tape] .record>svg{display:none}
+#fn-hex01 .tape-timer{position:absolute;top:16px;left:0;right:0;height:138px;overflow:hidden;border-top:1px solid;border-bottom:1px solid}
+#fn-hex01 .tape-timer div{position:absolute;top:6px;width:100%;display:flex;justify-content:space-between;font:650 11px var(--mono)}
+#fn-hex01 .tape-timer svg{position:absolute;inset:0;width:100%}
+#fn-hex01 .tape-timer b{position:absolute;font:600 29px/46px var(--mono);left:53px;right:53px;height:46px;top:63px;background:#171817;color:var(--hot);letter-spacing:-1.3px;border-radius:6px;box-shadow:0 1.4px 0 #fff9,inset 0 3px 3px #000}
+#fn-hex01 .tape-timer i{position:absolute;left:calc(50% - 1.65px);top:23px;height:126px;background:currentColor;width:3.3px;transform-origin:50% 100%}
+#fn-hex01 .tape-timer small{position:absolute;bottom:0;left:0;right:0;font:650 11px/32px var(--mono);letter-spacing:1px}
+#fn-hex01 .tape-timer i{background:linear-gradient(currentColor 27%,transparent 28%)}

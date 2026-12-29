@@ -347,7 +347,7 @@ private fun FrameworkBanner(a: AppearanceConfig, onClick: () -> Unit) {
         if (f == UiFramework.HEX) {
             SettingsRule()
             SettingHint(
-                "拖动金属边框翻转机身，双指缩放或旋转。第 6 面可换壳色和工艺。顶面是桌搭屏，底面可转动刻盘回听。",
+                "拖动边框翻转，双指缩放或旋转。长按底座停靠，左右拨底座换机身，点发射重新悬浮。机身面「更多」可隐藏底座。",
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }

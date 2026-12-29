@@ -1,7 +1,10 @@
 /* The spindle is local to the recess. The cover glass and edge connectors turn as
    one piece while the rim, fasteners and the WebGL enclosure remain continuous. */
 #fn-hex01 .fx-slot{position:absolute;inset:35px 11px 62px;perspective:850px;isolation:isolate;pointer-events:auto}
-#fn-hex01 .fx-axis{position:absolute;inset:0;transform-style:preserve-3d}
+/* The axis needs an extra 3D context only for the panel flip. Leaving it
+   active during free rotation forces two nested back-face tests per sheet. */
+#fn-hex01 .fx-axis{position:absolute;inset:0}
+#fn-hex01 .fx-slot.rotating .fx-axis{transform-style:preserve-3d}
 #fn-hex01 .fx-well{position:absolute;inset:0;border-radius:14px;overflow:hidden;background:
  radial-gradient(circle at 50% 50%,#5c5f61 0 3%,#101012 3.4% 4%,transparent 4.2%),
  repeating-linear-gradient(90deg,#101012,#141417 4px,#16171a 6px),#111;
@@ -10,7 +13,8 @@
  background:repeating-linear-gradient(0deg,#cb8744 0 .7px,#633519 1.5px 3.6px);border:3px solid #70391d;border-radius:4px;transform:skewY(14deg);box-shadow:0 4px 8px #000}
 #fn-hex01 .fx-well:after{content:"";position:absolute;inset:1px 47%;border-radius:3px;
  background:linear-gradient(#222a,#0000 6% 94%,#19191999),linear-gradient(90deg,#0b0d0e,#88888a 23%,#e1dfd9 34%,#5e5f61 50%,#16181a 89%,#59595a);box-shadow:4px 0 6px #0007}
-#fn-hex01 .fx-sheet{backface-visibility:hidden;-webkit-backface-visibility:hidden;touch-action:none}
+#fn-hex01 .fx-sheet{touch-action:none}
+#fn-hex01 .fx-slot.rotating .fx-sheet{backface-visibility:hidden;-webkit-backface-visibility:hidden}
 #fn-hex01 .fx-sheet[hidden]{display:none!important}
 #fn-hex01 .fx-axis .panel{inset:0}
 #fn-hex01 .fx-ribbon{display:none;position:absolute;width:7px;left:-3.5px;top:12px;bottom:12px;transform:rotateY(90deg);background:linear-gradient(#eee,#666 20%,#111 26%,#555 70%,#ddd);box-shadow:inset 1px 0 #aaa,inset -1px 0 #111}

@@ -26,7 +26,7 @@ function makeFlips(){
  let chosen=-1
  function select(i,force=false){
   if(i===chosen&&!force)return
-  if(chosen>=0){
+  if(chosen>=0&&chosen!==i){
    const input=document.activeElement
    if(input&&panels[chosen].slot.contains(input))input.blur()
   }
@@ -34,12 +34,12 @@ function makeFlips(){
   send('face',i)
  }
  function paintHardware(page){
-  const values={soft:reduced.matches?'跟随系统':s.soft?'已开启':'已关闭',tint:swatches[s.color],
+  const values={pad:dock.visible?'已显示':'已隐藏',dock:dock.parked?'发射':'停靠',soft:reduced.matches?'跟随系统':s.soft?'已开启':'已关闭',tint:swatches[s.color],
    random:({LIST:'列表循环',SINGLE:'单曲循环',SHUFFLE:'随机播放'})[s.loop]}
   for(const el of page.querySelectorAll('[data-gear]')){
    const label=values[el.dataset.gear]
    if(!label)continue
-   el.disabled=el.dataset.gear==='soft'&&reduced.matches
+   el.disabled=el.dataset.gear==='soft'&&reduced.matches||el.dataset.gear==='dock'&&!dock.visible
    if(el.lastChild.textContent!==label)el.lastChild.textContent=label
   }
  }
@@ -62,7 +62,7 @@ function makeFlips(){
   const wrap=node('div','fx-line')
   switch(r.k){
    case 'controls':{
-    for(const [id,name] of [['soft','轻柔悬浮'],['tint','面板色温'],['random','播放顺序']]){
+    for(const [id,name] of [['pad','磁悬浮底座'],['dock','机身升降'],['soft','轻柔悬浮'],['tint','面板色温'],['random','播放顺序']]){
      const key=button('fx-hardware',name)
      key.dataset.gear=id;key.append(node('span','fx-end'))
      parent.append(key)
@@ -276,6 +276,8 @@ function makeFlips(){
    s.shell=swatch(page.scroll);finishPanel.update();refreshFinish();persist();wake()
    send('prevPage',v.face+':'+v.id);return
   }
+  if(key.dataset.gear==='pad'){dock.show(!dock.visible);paintHardware(page);return}
+  if(key.dataset.gear==='dock'){if(dock.parked)dock.launch();else dock.land();return}
   if(key.dataset.gear){finishPanel.tap(key.dataset.gear);paintHardware(page);return}
   if(key.dataset.action==null)return
   const field=key.parentNode.querySelector('.fx-field')
@@ -438,5 +440,18 @@ function makeFlips(){
   const list=e.target.closest('.fx-scroll')
   if(list){e.preventDefault();list.scrollTop+=e.deltaY}
  },{passive:false})
- return {show,begin,move,end,cancel,select,tap,tick,active:i=>!!panels[i].id}
+ function refreshColors(){
+  for(const p of panels){
+   if(!p.current.querySelector('.fx-swatch'))continue
+   const channels=p.current.querySelectorAll('[data-rgb]')
+   channels.forEach((el,i)=>el.dataset.value=parseInt(s.shell.slice(i*2+1,i*2+3),16))
+   swatch(p.current)
+  }
+ }
+ function resume(){
+  select(panels[chosen]?.face.shown?chosen:s.face,true)
+ }
+ return {show,begin,move,end,cancel,select,tap,tick,refreshColors,resume,rotating:()=>panels.some(p=>p.animation),refreshHardware:()=>{
+  for(const p of panels)if(p.id)paintHardware(p.current)
+ },active:i=>!!panels[i].id}
 }

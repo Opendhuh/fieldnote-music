@@ -27,7 +27,7 @@ function makeFinish(el){
   }
   function apply(save){
     sync()
-    refreshFinish();wake()
+    refreshFinish();dock.refresh();wake()
     if(save)persist()
   }
   function tap(id){
@@ -42,5 +42,9 @@ function makeFinish(el){
     apply(true)
   }
   sync()
-  return {tap,update:sync}
+  function paintNext(){
+    const index=palette.indexOf(s.shell.toLowerCase())
+    tap('shell'+mod(index+1,palette.length))
+  }
+  return {tap,update:sync,paintNext}
 }

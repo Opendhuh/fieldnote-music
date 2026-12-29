@@ -101,7 +101,7 @@ internal fun HexPanels(
                 "MACHINE" -> panel.page("更多设置", "HEX  /  SYSTEM") {
                     row("完整设置", "配色、播放、数据与硬件", "↗", true) { panel.push("SETTINGS") }
                     row("切换框架", "全部预设") { panel.push("KITS") }
-                    section("机身  /  LOCAL")
+                    section("底座与机身  /  DOCK")
                     hardware(false)
                 }
                 "COLOR" -> panel.page("自定外壳颜色", "HEX  /  RGB") { hardware(true) }

@@ -1,0 +1,47 @@
+/* The pad is anchored to the ground. Only the enclosure moves. The front
+   switch strip and knurling belong to the foot, never to a HUD. */
+#fn-hex01 .lift{position:absolute;inset:0;pointer-events:none}
+#fn-hex01 .lift .solid{pointer-events:auto}
+#fn-hex01 .station{position:absolute;left:50%;transform:translateX(-50%);touch-action:none;
+ height:calc(34cqw + var(--key-h));isolation:isolate;cursor:pointer;user-select:none}
+#fn-hex01 .station[hidden]{display:none}
+#fn-hex01 .station .platter{display:block;width:100%;position:relative;overflow:visible;pointer-events:none}
+#fn-hex01 .foot{position:absolute;inset:38% 2% -2%;background:#090a0c;border-radius:0 0 50% 50% / 0 0 49% 49%;
+ box-shadow:inset 0 -2px 1px #000,0 9px 17px #000a,0 16px 26px #0006}
+#fn-hex01 .base-band{position:absolute;left:0;right:0;top:40%;bottom:0;
+ background:linear-gradient(90deg,#0e1013,#3e4145 3%,#202126 7%,#4d5055 16%,#252629 34%,#141517 62%,#222429 88%,#43454b 97%,#17191b);
+ box-shadow:inset 0 -2px 1px #08090b,inset 0 -4px 1px #4f5359,inset 0 -8px 3px #1113;
+ border-radius:0 0 50% 50% / 0 0 55% 55%}
+#fn-hex01 .base-band:before{content:'';position:absolute;inset:0 0 9px;
+ background:repeating-linear-gradient(90deg,#0009 0 1px,transparent 1px 3.5px);border-radius:inherit}
+#fn-hex01 .seat-keys{position:absolute;bottom:7px;left:7%;right:7%;height:var(--key-h);
+ display:flex;align-items:stretch;justify-content:center;padding:3px;gap:3px;
+ background:#0c0d10;box-shadow:0 -1px 1px #070708,0 1px 1px #ffffff48,inset 0 2px 5px #000;border-radius:13px}
+#fn-hex01 .seat-keys button{
+ font:600 clamp(11px,3.1vmin,14px)/1 var(--ui);color:#d4d6da;
+ background:linear-gradient(#414347,#25272a 65%,#202225);
+ box-shadow:inset 0 1px 0 #fff5,inset 0 -2px 0 #09090a;
+ border-radius:6px;display:flex;justify-content:center;align-items:center;gap:5px;flex:1;
+ cursor:pointer;touch-action:none;position:relative
+}
+#fn-hex01 .seat-keys button:before{content:'';position:absolute;inset:-5px -1px}
+#fn-hex01 .seat-keys button:active{box-shadow:inset 0 2px 4px #0007}
+#fn-hex01 .seat-keys [data-station=down]{border-radius:10px;overflow:hidden;gap:6%;letter-spacing:.06em}
+#fn-hex01 .seat-keys [data-station=down] b{font:600 clamp(10px,2.85vmin,13px) var(--mono);letter-spacing:.07em}
+#fn-hex01 .seat-keys [data-station=down] em{font:500 21px var(--mono);color:var(--hot);position:relative;top:-5px}
+#fn-hex01 .seat-keys [data-station=down] i{height:6px;width:6px;background:var(--hot);border-radius:50%;box-shadow:0 0 6px var(--hot)}
+#fn-hex01 .seat-keys [data-station=down]:after{content:'';position:absolute;bottom:1px;left:0;width:100%;height:2px;background:var(--hot);transform:scaleX(0);transform-origin:0}
+#fn-hex01 .holding [data-station=down]:after{transform:scaleX(1);transition:transform .5s linear}
+#fn-hex01 .seat-keys [data-station=prev],#fn-hex01 .seat-keys [data-station=next]{font:400 24px/1 var(--ui);padding-bottom:4px}
+#fn-hex01 .seat-keys [data-station=prev]{border-radius:10px 5px 5px 10px}
+#fn-hex01 .seat-keys [data-station=next]{border-radius:5px 10px 10px 5px}
+#fn-hex01 .seat-keys [data-station=up]{flex:1.5;background:linear-gradient(#fff4,#fff0 49%,#73360726),var(--hot);color:#151618;font-weight:800;white-space:nowrap}
+#fn-hex01 .seat-keys [data-station=paint] i{width:23px;height:23px;border-radius:50%;background:linear-gradient(130deg,#fff8,transparent 49%,#0003),var(--metal);box-shadow:0 0 0 2px #101113,inset 1px 1px 2px #fffb,0 2px 1px 1.8px #fff5}
+#fn-hex01 .seat-keys [data-station=coat]{flex:1.25;flex-direction:column;gap:1px;background:#111418;box-shadow:inset 0 0 3px #090909}
+#fn-hex01 .seat-keys [data-station=coat] b{font:700 11px var(--mono);letter-spacing:.13em;color:var(--hot)}
+#fn-hex01 .seat-keys [data-station=coat] small{font-weight:400;color:#ddd;font-size:10px}
+#fn-hex01 .station[data-ready=false] button:not([data-station=down]),
+#fn-hex01 .station[data-ready=true] [data-station=down]{display:none}
+#fn-hex01 .station[aria-busy=true] .seat-keys{pointer-events:none}
+#fn-hex01 .station[aria-busy=true] button{filter:brightness(.73)}
+#fn-hex01[data-reduce=true] .holding [data-station=down]:after{transition:none}
