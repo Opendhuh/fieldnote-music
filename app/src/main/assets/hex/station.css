@@ -1,7 +1,8 @@
 /* The pad is anchored to the ground. Only the enclosure moves. The front
    switch strip and knurling belong to the foot, never to a HUD. */
-#fn-hex01 .lift{position:absolute;inset:0;pointer-events:none}
+#fn-hex01 .lift{position:absolute;inset:0;pointer-events:none;isolation:isolate;z-index:1}
 #fn-hex01 .lift .solid{pointer-events:auto}
+#fn-hex01 .contact{transform:translateX(-50%)}
 #fn-hex01 .station{position:absolute;left:50%;transform:translateX(-50%);touch-action:none;
  height:calc(34cqw + var(--key-h));isolation:isolate;cursor:pointer;user-select:none}
 #fn-hex01 .station[hidden]{display:none}

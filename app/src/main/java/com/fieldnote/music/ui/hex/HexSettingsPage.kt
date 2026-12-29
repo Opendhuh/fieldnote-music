@@ -80,7 +80,7 @@ internal fun HexPanel.SettingsPage() {
             section("偏好管理")
             row("恢复框架默认", "重置配色、视窗和进度条，保留图片与机身工艺") { store.resetFramework() }
             if (canUndo) row("撤销上次修改") { store.undo() }
-            text("在机身面更换颜色和工艺，点「更多」可隐藏或显示底座。常规页面的底板与背景图不会覆盖金属外壳。")
+            text("在机身面更换颜色和工艺。发射后底座自动收起，长按空白处约半秒即可降落。也可以在「机身 → 更多 → 机身升降」停靠。")
         }
         "BASE" -> page("底板主题", "BASE") {
             choice("框架默认", a.themePreset == a.framework.theme) {

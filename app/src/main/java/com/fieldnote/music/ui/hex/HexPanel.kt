@@ -103,6 +103,7 @@ internal fun HexPanels(
                     row("切换框架", "全部预设") { panel.push("KITS") }
                     section("底座与机身  /  DOCK")
                     hardware(false)
+                    text("发射后底座自动收起。长按机身外的空白处约半秒，或点「机身升降 → 停靠」即可降落。")
                 }
                 "COLOR" -> panel.page("自定外壳颜色", "HEX  /  RGB") { hardware(true) }
                 in hexLibraryRoutes -> panel.LibraryPage()

@@ -10,12 +10,18 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.9.1 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.9.1/fieldnote-music-v0.9.1.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.1) · [上一版 v0.9.0](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.0)
+- **Android 10 及以上** · [下载 v0.9.2 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.9.2/fieldnote-music-v0.9.2.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.2) · [上一版 v0.9.1](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.1)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
+
+### v0.9.2 · HEX DOCK 悬浮与停靠
+
+发射后，底座、灯圈和按钮一起收起。**长按机身外的空白处约半秒**，底座就会出现，播放器随即降落。也可以在「机身 → 更多 → 机身升降」点「停靠」。
+
+HEX、CUBE 和 TAPE 在底座上围绕固定轴心旋转，转过棱角时保持取景和缩放稳定。各块屏幕独立投影，减少旋转时面板闪灰、顶屏短暂消失的情况。[查看本次更新](docs/releases/v0.9.2.md) · [查看操作指南](docs/android-hex-dock.md)
 
 ### v0.9.1 · HEX DOCK 磁悬浮底座
 
@@ -23,7 +29,7 @@
 
 在「设置 → 切换框架」选择 **HEX**。长按底座约半秒，播放器会降落。左右拨底座换成六棱柱 HEX、方形 CUBE 或磁带机 TAPE。点型号切工艺，点圆形色样换颜色，点「↑ 发射」恢复悬浮。换机身时沿用原来的播放队列和各屏页面。
 
-优化了旋转时的机壳反光和面板亮度变化。想保留纯悬浮画面，可以到「机身 → 更多」隐藏底座。[三款机身与操作说明](docs/android-hex-dock.md)
+三款机身分别记住外壳颜色、工艺和面板色温。可以到「机身 → 更多」单独控制底座的显示。[三款机身与操作说明](docs/android-hex-dock.md)
 
 ### v0.9.0 · HEX FLIP 翻转屏
 
@@ -75,7 +81,7 @@
 
 不同音源提供的简介、作品数量和播放权限会有差异。单个音源暂不可用时仍可浏览其余结果。旧歌单缺少歌手标识时会尝试按原曲目查询，无法确认时可以手动选择。
 
-[v0.9.1 HEX DOCK 磁悬浮底座](docs/releases/v0.9.1.md) · [v0.9.0 HEX FLIP 翻转屏](docs/releases/v0.9.0.md) · [v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
+[v0.9.2 HEX DOCK 悬浮与停靠](docs/releases/v0.9.2.md) · [v0.9.1 HEX DOCK 磁悬浮底座](docs/releases/v0.9.1.md) · [v0.9.0 HEX FLIP 翻转屏](docs/releases/v0.9.0.md) · [v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
 
 ### 选择界面风格
 
@@ -167,6 +173,8 @@ python tools/check_hex_dock.py --fallback
 ```
 
 另可运行 `python tools/check_hex_optics.py` 离线检查机壳中心是否有透明空帧，并测量转动时的背光变化。添加 `--reference` 并指定旧版的 `app/src/main/assets/hex` 目录，可以在同一设备上比较两个版本。
+
+安装 Pillow 后，运行 `python tools/check_hex_stability.py` 和 `python tools/check_hex_stability.py --fallback`。两项检查都会测量三款机身的旋转轴心、缩放和触控投影，并从实际合成截图检查面板底色、顶面图像和发射键。可加 `--dpr 2.75` 模拟高像素密度。
 
 ### Android 发布
 

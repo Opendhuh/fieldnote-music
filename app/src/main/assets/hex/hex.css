@@ -6,14 +6,18 @@
   #fn-hex01 .arena{height:clamp(452px,135cqw,643px);position:relative;touch-action:pan-y;cursor:grab}
   #fn-hex01 .arena.grab,#fn-hex01 .arena.grab *{cursor:grabbing}
   #fn-hex01 .contact{position:absolute;left:50%;bottom:3%;height:10%;width:min(68%,370px);pointer-events:none;background:radial-gradient(ellipse closest-side,#000c,#0006 46%,transparent);filter:blur(6px);will-change:transform,opacity}
-  #fn-hex01 .solid{width:0;height:0;position:absolute;left:50%;top:50%;transform-style:preserve-3d;transform-origin:0 0;will-change:transform}
-  #fn-hex01 .plane{position:absolute;backface-visibility:hidden;-webkit-backface-visibility:hidden;touch-action:none}
+  /* Each face is projected independently. Only an active panel flip needs a
+     local depth sort. No shared 3D sorting between screens, shell and dock. */
+  #fn-hex01 .solid{width:0;height:0;position:absolute;left:50%;top:50%;z-index:1;isolation:isolate}
+  #fn-hex01 .plane{position:absolute;transform-style:flat;touch-action:none}
+  #fn-hex01 .plane:is(.spine,.cap-rim,.backup){z-index:-1}
+  #fn-hex01.machined .spine{display:none}
   #fn-hex01 .wall{width:280.8px;height:480px;left:-140.4px;top:-240px;background:
     linear-gradient(180deg,#fffffff2,#eef1f2 1px,#666a71 2.3px,transparent 4px,transparent 6px,#1114 6.7px,#fff9 7.6px,transparent 8px,transparent 95.6%,#101113e3 95.8%,#fff9 96.1%,#65676b 96.6%,#55555a 98%,#95999e 99%,#343234 99.65%,#cac9c7),
     var(--grain),linear-gradient(112deg,#ffffff80 0%,transparent 40%,#60301222 68%,#fff4),
     linear-gradient(90deg,#979da1,#d8dce1 8%,#aaaeb5 33%,#9a9ea1 57%,#b9bdc2 90%,#e0e2e3);
     box-shadow:inset 1px 0 1px #fff9,inset -1px 0 1px #0004}
-  #fn-hex01 .shade{position:absolute;inset:0;background:#101016;pointer-events:none;opacity:0;will-change:opacity}
+  #fn-hex01 .shade{position:absolute;inset:0;background:#101016;pointer-events:none;opacity:0}
   #fn-hex01 .spine{width:18.4px;height:480px;left:-9.2px;top:-240px;background:
     linear-gradient(#fff,#aaa 1px,#1114 3px,transparent 5px,transparent 6px,#10111485 6.7px,#fff9 7.6px,transparent 8px,transparent 95.6%,#141518 95.8%,#fff9 96.1%,#6667 96.6%,#17151a88 98%,#eee8 99%,#17191d 100%),
     linear-gradient(90deg,#626466,#b8bbc0 7%,#fbfbfb 15%,#d5d5d8 32%,#8b8a8e 48%,#474649 75%,#79787c 98%,#969599)}
@@ -29,13 +33,12 @@
   #fn-hex01 .plate i{width:86px;height:13px;background:radial-gradient(circle,#17171a 1.2px,transparent 1.6px) 0 0 / 5px 5px;filter:drop-shadow(0 1px 0 #fff8)}
   #fn-hex01 .plate b{display:flex;align-items:center;gap:5px;font:700 10px/1 var(--ui);letter-spacing:1.2px}
   #fn-hex01 .panel{position:absolute;inset:25px 10px 52px;border:2px solid #262526;border-radius:14px;box-shadow:0 -2px 2px #2b2b2e,0 2px 1px #fbfbfce6,0 0 0 1px #171615b0,0 2px 6px #1116;
-    background:radial-gradient(ellipse at 25% 3%,#fafaffbb,transparent 56%),linear-gradient(145deg,#b3b5ba,#8d9097 55%,#acaba9 84%,#737576);
-    overflow:hidden;isolation:isolate;color:#221a15;letter-spacing:0}
-  #fn-hex01 .panel:after{content:"";position:absolute;inset:0;border-radius:11px;pointer-events:none;background:linear-gradient(145deg,#ffffff50,transparent 17%,transparent 43%,#ffffff17 43.5%,#fff0 67%,transparent 84%,#fcbb830d);box-shadow:inset 0 0 1px 1px #fffc,inset 0 0 7px 1px #42140a77,inset 0 -2px 3px #fff5;z-index:3}
-  #fn-hex01 .glow{position:absolute;inset:0;pointer-events:none;background:
+    background:
     radial-gradient(ellipse 96% 60% at 70% 70%,#ffe4a374,transparent 79%),
     radial-gradient(ellipse at 31% 8%,#fff5df80,transparent 42%),
-    linear-gradient(135deg,#fff2 36%,#fff0 59%,#b1260328 99%),var(--hot);opacity:0;will-change:opacity}
+    linear-gradient(135deg,#fff2 36%,#fff0 59%,#b1260328 99%),var(--hot);
+    overflow:hidden;isolation:isolate;color:#221a15;letter-spacing:0}
+  #fn-hex01 .panel:after{content:"";position:absolute;inset:0;border-radius:11px;pointer-events:none;background:linear-gradient(145deg,#ffffff50,transparent 17%,transparent 43%,#ffffff17 43.5%,#fff0 67%,transparent 84%,#fcbb830d);box-shadow:inset 0 0 1px 1px #fffc,inset 0 0 7px 1px #42140a77,inset 0 -2px 3px #fff5;z-index:3}
   #fn-hex01 .view{position:absolute;inset:0;padding:0 15px;display:flex;flex-direction:column}
   #fn-hex01 .panehead{display:flex;justify-content:space-between;align-items:center;height:37px;flex:none;font:600 11px/1 var(--mono);letter-spacing:1.45px;border-bottom:1px solid #3c201953}
   #fn-hex01 .panehead b{display:flex;align-items:center;gap:6px}

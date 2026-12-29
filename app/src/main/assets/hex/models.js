@@ -20,15 +20,80 @@ const bodies=[
  {id:2,key:'tape',name:'TAPE',code:'T–01',halfHeight:324,depth:77,rim:roundRim(229,77,21),
   sides:2,defaults:[1,0],finish:['#bcc2ca',0,0],span:472}
 ]
+// Frame the whole swept volume, not this instant's most protruding corner.
+// Rotating about local Y leaves this cylinder (and the camera) unchanged.
+for(const model of bodies)model.radius=Math.max(...model.rim.map(p=>Math.hypot(...p)))
+function orbitBounds(R){
+ // The projected silhouette of a cylinder is bounded by its two circular
+ // end plates. Solve the two tangent rays to each circle along X and Y.
+ const r2=body.radius**2, nz=R[5]
+ function extent(n){
+  let lo=Infinity,hi=-Infinity
+  for(const offset of [-body.halfHeight,body.halfHeight]){
+   const d=focal+apothem-offset*nz, center=offset*n
+   const a=d*d-r2*(1-nz*nz), b=d*center-r2*n*nz
+   const c=center*center-r2*(1-n*n)
+   const width=Math.sqrt(Math.max(0,b*b-a*c))
+   lo=Math.min(lo,focal*(b-width)/a)
+   hi=Math.max(hi,focal*(b+width)/a)
+  }
+  return [lo,hi]
+ }
+ return [...extent(R[3]),...extent(R[4])]
+}
 let body=bodies[0]
 const profiles=bodies.map(b=>b.finish.slice())
 const banks=bodies.map(b=>b.defaults.slice())
 const hardware=[]
+let fittings=[]
 let reels=null
 const rackKeyNames=['曲库','播放','队列','日历','账号','机身','桌搭','刻盘']
 
-// Extrusion and CSS fallback use the very same rim. No backup geometry is
-// needed on the WebGL path apart from the lightweight mounts for controls.
+// All faces of each chassis are convex and only outward-facing planes are
+// painted. Project each as an independent, flat sheet. Sharing a preserve-3d
+// sorting context for the desk, panel contents and lights can drop entire
+// layers at particular angles on Android. The local screen flip stays 3D.
+function projectSheet(el,f,R,x,y,scale){
+ const u=transform(R,...f.x),v=transform(R,...f.y)
+ const [cx,cy,cz]=transform(R,...f.center)
+ const a=-u[2]*f.scale/focal,b=-v[2]*f.scale/focal,d=1+(apothem-cz)/focal
+ const k=scale*f.scale
+ // Homography for a point on the sheet at local z=0. Z stays flat while
+ // W carries true perspective. Its inverse is projectHand in motion.js.
+ el.style.transform='matrix3d('+[
+   k*u[0]+x*a,k*u[1]+y*a,0,a,
+   k*v[0]+x*b,k*v[1]+y*b,0,b,
+   0,0,1,0,scale*cx+x*d,scale*cy+y*d,0,d
+ ].join(',')+')'
+}
+// Fittings have fixed local transforms. Parse only on a hardware change,
+// never during a gesture. The fallback rim follows the same projection.
+function collectFittings(){
+ fittings=all('.accessory,.spine,.cap-rim').map(el=>{
+  if(!el.mount){
+   const m=new DOMMatrixReadOnly(el.style.transform)
+   const z=[m.m31,m.m32,m.m33],center=[m.m41,m.m42,m.m43]
+   el.mount={x:[m.m11,m.m12,m.m13],y:[m.m21,m.m22,m.m23],z,center,scale:1,
+     cutoff:dot(z,center)/(focal+apothem),skin:el.matches('.spine,.cap-rim'),
+     decorative:el.hasAttribute('aria-hidden')}
+  }
+  return el
+ })
+}
+function projectFittings(R,x,y,scale){
+ const eye=[R[2],R[5],R[8]]
+ for(const el of fittings){
+  const f=el.mount
+  const shown=(!f.skin||(!gpu&&body.id===0))&&dot(f.z,eye)>f.cutoff
+  if(shown!==el.shown){
+   el.shown=shown
+   el.style.visibility=shown?'visible':'hidden'
+   el.inert=!shown
+   if(!f.decorative)el.setAttribute('aria-hidden',String(!shown))
+  }
+  if(shown)projectSheet(el,f,R,x,y,scale)
+ }
+}
 function attachment(cls,width,height,transform,content=''){
  const el=document.createElement('div')
  el.className='plane accessory '+cls
@@ -57,13 +122,16 @@ function fallbackSkin(){
 function fallbackChanged(){
  all('.backup').forEach(n=>n.remove())
  fallbackSkin()
+ collectFittings()
+ lastPose=''
+ drawDevice()
 }
 function mountSide(i,slot,angle,height,cx=0,cy=0,scale=1){
  const a=angle*rad
  const normal=[Math.sin(a),0,Math.cos(a)]
  const frame=frames[i]={x:[normal[2],0,-normal[0]],y:[0,1,0],z:normal,height,slot,scale,cx,cy,
                         ox:i<6?141.25:300,oy:i<6?250:260}
- allFaces[i].style.transform='rotateY('+angle+'deg) translate3d('+cx+'px,'+cy+'px,'+height+'px) scale('+scale+')'
+ frame.center=normal.map((v,j)=>v*height+frame.x[j]*cx+frame.y[j]*cy)
  return frame
 }
 function mountScreens(){
@@ -88,14 +156,14 @@ function mountScreens(){
   for(let i=6;i<=7;i++){
    const sign=i===6?1:-1,scale=body.id===1?.76:1
    frames[i]={x:[1,0,0],y:[0,0,sign],z:[0,-sign,0],height:250,slot:i,ox:300,oy:260,cx:0,cy:0,scale}
-   allFaces[i].style.transform='rotateX('+(90*sign)+'deg) translateZ(250px) scale('+scale+')'
+   frames[i].center=[0,-sign*250,0]
   }
  }
  for(let i=0;i<8;i++){
   const el=allFaces[i]
   el.classList.toggle('unmounted',!frames[i])
   el.shown=null
-  el.lit=el.tone=null
+  el.tone=null
  }
  lastPose='';lastMedia=-500
 }
@@ -152,17 +220,8 @@ function buildBody(index){
    }
   }
  }
+ collectFittings()
  mountScreens()
-}
-function updateMounts(){
- for(const panel of hardware){
-  const shown=allFaces[banks[body.id][panel.slot]].shown
-  if(panel.visible===shown)continue
-  panel.visible=shown
-  panel.el.style.visibility=shown?'visible':'hidden'
-  panel.el.inert=!shown
-  panel.el.setAttribute('aria-hidden',String(!shown))
- }
 }
 function rememberShell(){
  profiles[body.id]=[s.shell,s.finish,s.color]
@@ -212,7 +271,7 @@ function makeReels(el){
    const angle='rotate('+Number(((fraction-.5)*102).toFixed(2))+'deg)'
    if(needle.style.transform!==angle)needle.style.transform=angle
   }
-  if(!hardware[0].visible||(stamp===s.elapsed&&lastTrack===s.index&&length===duration&&mode===reduced.matches))return
+  if(!hardware[0].el.shown||(stamp===s.elapsed&&lastTrack===s.index&&length===duration&&mode===reduced.matches))return
   stamp=s.elapsed;lastTrack=s.index;length=duration;mode=reduced.matches
   for(let i=0;i<2;i++){
    // Wound area, rather than radius, is proportional to the amount of tape.

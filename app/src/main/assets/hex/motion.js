@@ -31,7 +31,6 @@ function mat([x,y,z,w]){
 }
 const transform=(R,x,y,z)=>[R[0]*x+R[3]*y+R[6]*z,R[1]*x+R[4]*y+R[7]*z,R[2]*x+R[5]*y+R[8]*z]
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
-const cssMatrix=m=>'matrix3d('+[m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,0,0,0,1].join(',')+')'
 const allFaces=[...walls,...caps]
 const frames=Array(8).fill(null)
 labels.push('桌搭屏','记忆刻盘')
@@ -87,18 +86,42 @@ function dispatch(key){
  else if(t.dial==='play')command('play')
  }finally{targetFace=null}
 }
-function projectHand(p,i){
- // Ray to the receiving plane in the very same pose used for the CSS & GL passes.
- const a=area.getBoundingClientRect(),f=frames[i],R=scene.R
- if(!f)return [NaN,NaN]
+function pointerRay(p){
+ const a=area.getBoundingClientRect()
  const dx=(p.x-a.x-a.width*.5-scene.x)/scene.scale
  const dy=(p.y-a.y-a.height*.5-scene.y)/scene.scale
+ return [dx,dy,-focal]
+}
+// The GL canvas itself ignores pointer events. A touch on the exposed metal
+// must still count as a grip, even where no DOM screen covers the chassis.
+function hitsCase(p){
+ const ray=pointerRay(p),R=scene.R
+ let near=0,far=Infinity
+ function inside(nx,ny,nz,d){
+  const n=transform(R,nx,ny,nz)
+  const gap=d-(focal+apothem)*n[2],slope=dot(n,ray)
+  if(Math.abs(slope)<1e-7)return gap>=0
+  if(slope<0)near=Math.max(near,gap/slope)
+  else far=Math.min(far,gap/slope)
+  return near<=far
+ }
+ if(!inside(0,1,0,body.halfHeight)||!inside(0,-1,0,body.halfHeight))return false
+ for(let i=0;i<body.rim.length;i++){
+  const [x,z]=body.rim[i],[u,v]=body.rim[(i+1)%body.rim.length]
+  if(!inside(z-v,0,u-x,(z-v)*x+(u-x)*z))return false
+ }
+ return true
+}
+function projectHand(p,i){
+ // Ray to the receiving plane in the very same pose used for the CSS & GL passes.
+ const f=frames[i],R=scene.R
+ if(!f)return [NaN,NaN]
  const n=transform(R,...f.z)
  const origin=focal+apothem
- const ray=[dx,dy,-focal],den=dot(n,ray)
+ const ray=pointerRay(p),den=dot(n,ray)
  if(Math.abs(den)<.1)return [NaN,NaN]
  const t=(f.height-origin*n[2])/den
- const hit=[dx*t,dy*t,origin-focal*t]
+ const hit=[ray[0]*t,ray[1]*t,origin-focal*t]
  return [(dot(hit,transform(R,...f.x))-f.cx)/f.scale+f.ox,(dot(hit,transform(R,...f.y))-f.cy)/f.scale+f.oy]
 }
 function cancelGesture(committed=false){
@@ -147,6 +170,13 @@ area.addEventListener('pointerdown',e=>{
  const sliding=s.canSeek&&!!target.closest('.bar')
  const i=Number(target.closest('[data-face]')?.dataset.face)
  const g=hand={kind:sliding?'seek':'press',start,q,key,yaw:dock.yaw}
+ // cancelGesture and move() disarm this on drag, a second finger, blur,
+ // pointer cancellation or release. No permanent target covers the model.
+ if(target===area&&!dock.parked&&!hitsCase(start)){
+  g.timer=setTimeout(()=>{
+   if(hand===g&&g.kind==='press'&&contacts.size===1&&foreground&&visible&&!document.hidden)dock.land()
+  },510)
+ }
  // The foreshortened edge is still a grip when the user is flipping the box.
  if(Number.isInteger(i))flips.select(i)
  if(flips.begin(g,i,target))return
@@ -319,37 +349,31 @@ function drawDevice(){
  const wave=Math.sin(phase)
  const drift=Q(Z(amp*1.15*Math.sin(phase*.68)),Q(X(amp*1.4*Math.sin(phase*.8)),Y(amp*design.sway*Math.sin(phase*.5))))
  const R=mat(dock.pose(Q(drift,q)))
- // Measure the projected physical corners once per pose. Only the largest
- // silhouettes need extra room. User pinch magnification is always preserved.
- let left=0,right=0,top=0,bottom=0
- for(const [a,b] of body.rim)for(let y=-body.halfHeight;y<=body.halfHeight;y+=body.halfHeight*2){
-  const [u,v,z]=transform(R,a,y,b)
-  const factor=focal/(focal+apothem-z)
-  left=Math.min(left,u*factor);right=Math.max(right,u*factor)
-  top=Math.min(top,v*factor);bottom=Math.max(bottom,v*factor)
- }
- // Use the same projected bounding box for the shadow, stage and touch ray.
+ // Position the camera around the spindle. The visible corners of a square
+ // move up and down as they approach the lens, but the axle must not follow.
+ const [left,right,top,bottom]=orbitBounds(R)
  const hiding=dock.hideProgress
  const freeH=dock.active?mix(dock.cy-dock.width*.145,h-12,hiding):h-12
  const freeBase=hiding?mix(base,cameraBase(h-16),hiding):base
  const freeScale=s.scale*Math.min(freeBase,(w-18)/(right-left),Math.max(75,freeH-14)/(bottom-top))
- const seatedScale=Math.min(dock.width*.82/(right-left),Math.max(60,dock.cy-30)/(bottom-top),dock.width/(body.id===2?498:665))
+ const seatedScale=Math.min(dock.width*.82/(right-left),Math.max(60,dock.floor+dock.width*.086-18)/(bottom-top),dock.width/(body.id===2?498:665))
  const scale=mix(freeScale,seatedScale,clamp(dock.step,0,1))*(1-.20*dock.sink)
  const x=-.5*(left+right)*scale+amp*2.6*Math.sin(phase*.44)
  const flightY=freeH*.5-h*.5-.5*(top+bottom)*scale+amp*design.travel*wave
  const contactY=dock.floor-h*.5+(.086*dock.width)-bottom*scale
  const y=mix(flightY,contactY,dock.step)+dock.sink*((bottom-top)*scale+dock.width*.15)
- const tr='translate3d('+x+'px,'+y+'px,0) scale3d('+scale+','+scale+','+scale+') perspective('+focal+'px) translateZ('+(-apothem)+'px) '+cssMatrix(R)
+ const tr=[...R,x,y,scale].join(',')
  if(lastPose===tr)return
  lastPose=tr
  scene={R,x,y,scale}
- solid.style.transform=tr
  gpu?.draw(R,scale,x,y,w,h)
+ projectFittings(R,x,y,scale)
  if(!dock.visible){
   shadow.style.opacity=.84+amp*.15*wave
   shadow.style.transform='translateX(-50%) scale('+(1+amp*.07*wave)+')'
  }
- const light=frames.map(f=>f?dot(f.z,[R[2],R[5],R[8]]):-2)
+ const eye=[R[2],R[5],R[8]]
+ const light=frames.map(f=>f?dot(f.z,eye):-2)
  let best=0
  for(let i=0;i<8;i++){
   const lit=light[i],plane=allFaces[i]
@@ -361,18 +385,16 @@ function drawDevice(){
    plane.setAttribute('aria-hidden',String(!shown));plane.inert=!shown
    if(i===6||i===7)lastMedia=-500
   }
+  if(shown)projectSheet(plane,frames[i],R,x,y,scale)
   if(i>=6)continue
   const shade=clamp(.5-.29*(lit+light[(i+1)%6]),0,.68).toFixed(2)
   if(body.id===0&&!gpu&&spines[i].tone!==shade){spines[i].tone=shade;spines[i].overlay.style.opacity=shade}
   if(!shown)continue
-  // One continuous light curve. Never fade or rerasterize the text itself.
-  const intensity=.42+.58*ease((lit-.13)/.85)
-  const dim=clamp((1-lit)*.32,0,.32)
-  const lum=intensity.toFixed(3),tone=dim.toFixed(3)
-  if(plane.lit!==lum){glows[i].style.opacity=lum;plane.lit=lum}
+  // The phosphor is part of the opaque screen itself. Shade its cover glass
+  // only, so skipping a lighting layer can never expose a grey backing plate.
+  const tone=(.28*(1-ease((lit-.10)/.90))).toFixed(3)
   if(plane.tone!==tone){plane.overlay.style.opacity=tone;plane.tone=tone}
  }
- updateMounts()
  // Hysteresis is only for focus. The geometric silhouette is always exact.
  if(allFaces[s.face].shown&&light[best]-light[s.face]<.035)best=s.face
  if(best!==s.face){s.face=best;root.dataset.side=best;flips.select(best);announce()}

@@ -86,6 +86,58 @@ def exercise(browser, hardware):
     def action(key):
         return f'[data-station="{key}"]'
 
+    def stowed():
+        wait("""dock.mode==='air' && !dock.visible && get('.station').hidden &&
+                get('.station').inert && !get('.station').getClientRects().length &&
+                !get('.seat-keys').getClientRects().length""")
+
+    def check_recall():
+        # The old switch strip must have no hit area, even after recreation.
+        wait("events.filter(e=>e.startsWith('pose|')).at(-1)?.includes('\\\"visible\\\":false')")
+        saved = latest_pose()
+        open_page(saved)
+        stowed()
+        assert ev("hitsCase({x:w/2,y:h/2}) && !hitsCase({x:40,y:55})")
+        page.touchscreen.tap(40, 55)
+        pointer = page.context.new_cdp_session(page)
+
+        def touch(kind, *points):
+            pointer.send("Input.dispatchTouchEvent", {
+                "type": "touch" + kind,
+                "touchPoints": [dict(x=x, y=y, id=i+1) for i, (x, y) in enumerate(points)]
+            })
+
+        touch("Start", (40, 55))
+        touch("Cancel")
+        touch("Start", (40, 55))
+        touch("Start", (40, 55), (280, 55))
+        page.wait_for_timeout(575)
+        touch("End")
+        stowed()
+        touch("Start", (40, 55))
+        touch("Move", (88, 55))
+        page.wait_for_timeout(575)
+        touch("End")
+        stowed()
+        # Backgrounding a held touch must not summon the pad on return.
+        touch("Start", (40, 55))
+        post("visible", False)
+        wait("!foreground")
+        touch("Cancel")
+        post("visible", True)
+        wait("foreground")
+        page.wait_for_timeout(575)
+        stowed()
+        touch("Start", (40, 55))
+        wait(model(0))
+        touch("End")
+        assert not ev("events.some(e=>/^(play|prev|next|move|seek|panel|entry)\\|/.test(e))")
+        assert ev("!get('.station').inert && !get('.station').hidden")
+        pointer.detach()
+        # Undo the intentional drag but keep the selected finish and paint.
+        open_page(saved)
+        print("  hidden pad, cold restore, hold, cancel, drag, pinch and interruption OK")
+
     try:
         open_page()
         original = ev("q")
@@ -103,8 +155,10 @@ def exercise(browser, hardware):
         tap(action("coat"))
         hex_finish = ev("s.finish")
         tap(action("up"))
-        wait("dock.mode==='air'")
+        stowed()
         assert ev("q") == original
+        check_recall()
+        assert ev("[s.shell,s.finish]") == [hex_color, hex_finish]
         print("  recall, cancellation, home orientation and launch OK")
         # An untouched landing and one deliberately rotated on the platter
         # have different launch poses, including after process recreation.
@@ -227,8 +281,11 @@ def exercise(browser, hardware):
         wait("events.includes('panel|5:MACHINE')")
         post("flip5", dict(face=5, id=88, depth=1, rev=1, title="机身", rows=[dict(k="controls")]))
         wait("!!get('[data-gear=pad]')")
-        tap("[data-gear=pad]")
-        wait("!dock.visible && get('.station').hidden")
+        stowed()
+        tap("[data-gear=dock]")
+        wait(model(2))
+        tap("[data-gear=dock]")
+        stowed()
         tap("[data-gear=pad]")
         wait("dock.visible && !get('.station').hidden")
         tap("[data-gear=dock]")
@@ -248,6 +305,7 @@ def exercise(browser, hardware):
         ev("dock.launch()")
         post("visible", False)
         wait("!foreground && !anim && dock.mode==='air'")
+        stowed()
         ev("events.splice(0)")
         post("visible", True)
         wait("foreground && events.some(e=>e==='face|'+s.face)")

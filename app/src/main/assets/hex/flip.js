@@ -39,7 +39,7 @@ function makeFlips(){
   for(const el of page.querySelectorAll('[data-gear]')){
    const label=values[el.dataset.gear]
    if(!label)continue
-   el.disabled=el.dataset.gear==='soft'&&reduced.matches||el.dataset.gear==='dock'&&!dock.visible
+   el.disabled=el.dataset.gear==='soft'&&reduced.matches
    if(el.lastChild.textContent!==label)el.lastChild.textContent=label
   }
  }

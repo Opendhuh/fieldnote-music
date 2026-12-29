@@ -300,7 +300,7 @@ function boot(){
  lastPose=''
 }
 shellCanvas.addEventListener('webglcontextlost',e=>{
- e.preventDefault();gpu=null;root.classList.remove('machined');fallbackChanged();lastPose='';renderNotice('lost')
+ e.preventDefault();gpu=null;root.classList.remove('machined');fallbackChanged();renderNotice('lost')
 })
 shellCanvas.addEventListener('webglcontextrestored',()=>{boot();fallbackChanged();if(gpu)renderNotice('restored');wake()})
 function panelHex(){return [design.accent,'#83d3bc','#e0d6c2'][s.color]}
@@ -321,8 +321,7 @@ for(let i=0;i<6;i++){
  face.className='plane wall'
  face.dataset.face=i
  face.setAttribute('aria-label',labels[i])
- face.style.transform='rotateY('+(60*(i-1))+'deg) translateZ('+apothem+'px)'
- face.innerHTML='<div class="trim" aria-hidden="true"><i class="fast"></i><span>FN — H6 &nbsp; / &nbsp; '+pad(i+1)+'</span><i class="fast"></i></div><div class="panel"><div class="glow"></div><div class="view"></div></div><div class="plate" aria-hidden="true"><b>'+icon('brand',15)+'FIELDNOTE</b><i></i><span>H–06</span></div>'
+ face.innerHTML='<div class="trim" aria-hidden="true"><i class="fast"></i><span>FN — H6 &nbsp; / &nbsp; '+pad(i+1)+'</span><i class="fast"></i></div><div class="panel"><div class="view"></div></div><div class="plate" aria-hidden="true"><b>'+icon('brand',15)+'FIELDNOTE</b><i></i><span>H–06</span></div>'
  solid.appendChild(face)
  const spine=document.createElement('div')
  spine.className='plane spine'
@@ -336,7 +335,6 @@ for(const dir of [1,-1]){
  const lid=document.createElement('div')
  lid.className='plane cap '+(dir>0?'hxdesk':'hxdial')
  lid.setAttribute('aria-label',dir>0?'桌搭屏':'记忆刻盘')
- lid.style.transform='rotateX('+(90*dir)+'deg) translateZ(250px)'
  lid.dataset.face=caps.length+6
  const backup=document.createElement('div')
  backup.className='plane cap-rim'
@@ -357,7 +355,6 @@ function screws(){
  caps[1].insertAdjacentHTML('beforeend','<div class="inscription serial">FN—HEX &nbsp; 01 / 2026</div><div class="inscription model">FIELDNOTE &nbsp; • &nbsp; 0608</div>')
 }
 const walls=all('.wall'),views=all('.view'),spines=all('.spine')
-const glows=all('.glow')
 for(const plane of [...walls,...spines]){
  const dim=document.createElement('div')
  dim.className='shade'

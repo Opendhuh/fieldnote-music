@@ -347,7 +347,7 @@ private fun FrameworkBanner(a: AppearanceConfig, onClick: () -> Unit) {
         if (f == UiFramework.HEX) {
             SettingsRule()
             SettingHint(
-                "拖动边框翻转，双指缩放或旋转。长按底座停靠，左右拨底座换机身，点发射重新悬浮。机身面「更多」可隐藏底座。",
+                "拖动边框翻转，双指缩放或旋转。长按空白处约半秒可停靠，左右拨底座换机身。发射后底座自动收起，也可在「机身 → 更多」停靠。",
                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }

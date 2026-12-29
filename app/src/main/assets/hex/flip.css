@@ -1,6 +1,8 @@
 /* The spindle is local to the recess. The cover glass and edge connectors turn as
    one piece while the rim, fasteners and the WebGL enclosure remain continuous. */
-#fn-hex01 .fx-slot{position:absolute;inset:35px 11px 62px;perspective:850px;isolation:isolate;pointer-events:auto}
+#fn-hex01 .fx-slot{position:absolute;inset:35px 11px 62px;isolation:isolate;pointer-events:auto}
+#fn-hex01 .fx-slot.rotating{perspective:850px}
+#fn-hex01 .fx-slot:not(.rotating) .fx-well{display:none}
 /* The axis needs an extra 3D context only for the panel flip. Leaving it
    active during free rotation forces two nested back-face tests per sheet. */
 #fn-hex01 .fx-axis{position:absolute;inset:0}

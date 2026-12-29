@@ -61,7 +61,14 @@ function makeStation(){
   visible:true,parked:false,yaw:0,step:0,orient:0,sink:0,charge:0,width:0,cy:0,
   get busy(){return !!event},
   get active(){return this.visible&&this.width>0},
-  get hideProgress(){return event?.hide?ease((1-this.orient)*1.1):0},
+  // The pad and its entire switch strip share one reveal. The camera uses
+  // the same progress, so there's no layout jump at either end of the lift.
+  get hideProgress(){
+   if(!this.visible)return 1
+   if(event?.kind==='launch')return ease((1-this.orient)*1.1)
+   if(event?.summon)return 1-ease(this.orient*1.2)
+   return 0
+  },
   get mode(){return event?.kind||(this.parked?'ready':'air')},
   measure,pose,tick,stepToEnd,spin,swap,launch,land,show,refresh,style,restore,data,stopHold
  }
@@ -87,10 +94,12 @@ function makeStation(){
   if(state.busy&&event.kind==='swap')lift.style.clipPath=mask
  }
  function framePad(){
-  const dy=state.step*reframe
+  const dy=state.step*reframe,hidden=state.hideProgress
   state.floor=state.cy-dy
-  node.style.transform='translate3d(-50%,'+(-dy)+'px,0)'
-  node.style.opacity=state.hideProgress ? 1-state.hideProgress : ''
+  node.style.transform='translate3d(-50%,'+(hidden*state.width*.19-dy)+'px,0)'
+  node.style.opacity=hidden?1-hidden:''
+  shadow.style.opacity=hidden*.84
+  shadow.style.display=hidden?'':'none'
  }
  function style(){
   if(!state.visible)return
@@ -114,6 +123,7 @@ function makeStation(){
  function refresh(){
   const ready=state.parked
   node.hidden=!state.visible
+  node.inert=!state.visible||state.busy
   node.dataset.mode=state.mode
   node.dataset.ready=String(ready)
   node.setAttribute('aria-busy',String(state.busy))
@@ -121,7 +131,6 @@ function makeStation(){
   coat.querySelector('b').textContent=body.name
   coat.querySelector('small').textContent=names[s.finish]
   coat.setAttribute('aria-label',body.name+' · '+names[s.finish]+'，点按更换表面工艺')
-  shadow.style.display=state.visible?'none':''
   shadowPad.dataset.scale=""
   hatch.style.opacity=0
   led.style.strokeWidth=3
@@ -148,7 +157,7 @@ function makeStation(){
  }
  function show(on){
   if(event)return
-  if(!on&&state.parked){launch(true);return}
+  if(!on&&state.parked){launch();return}
   state.visible=on
   refresh();resize();drawDevice();persist();wake()
  }
@@ -172,15 +181,18 @@ function makeStation(){
   wake()
  }
  function land(){
-  if(!state.visible||state.parked||event||!scene)return
+  if(state.parked||event||!scene)return
   const R=scene.R
   state.yaw=wrap(Math.atan2(-R[2],R[8])/rad)
   if(body.id===2)state.yaw=wrap(Math.round(state.yaw/180)*180-19)
-  start('land',1320)
+  const summon=!state.visible
+  state.visible=true
+  start('land',1320,{summon})
+  if(summon&&event)resize()
  }
- function launch(hide=false){
+ function launch(){
   if(!state.parked||event)return
-  start('launch',985,{hide})
+  start('launch',985)
  }
  function swap(direction){
   if(!state.parked||event)return
@@ -192,7 +204,7 @@ function makeStation(){
   const kind=event.kind
   if(kind==='land'){
    state.orient=ease((u-.08)/.42)
-   state.step=ease((u-.25)/.64)-.018*Math.sin(Math.PI*clamp((u-.89)/.11,0,1))
+   state.step=ease((u-.25)/.69)
    state.charge=Math.sin(Math.PI*u)**.55
   }else if(kind==='launch'){
    state.step=1-ease((u-.13)/.54)-.06*Math.sin(Math.PI*clamp((u-.67)/.33,0,1))**2
@@ -216,7 +228,7 @@ function makeStation(){
   lastPose=''
   if(u>=1){
    state.parked=kind!=='launch'
-   if(event.hide)state.visible=false
+   if(kind==='launch')state.visible=false
    event=null
    lift.style.clipPath=''
    state.step=state.orient=state.parked?1:0

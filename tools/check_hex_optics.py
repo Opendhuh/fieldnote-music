@@ -36,7 +36,10 @@ PROBE = """finish=>{
         for(let y=-16;y<16;y+=2)for(let x=-16;x<16;x+=2){
             if(pixels[((h/2+y)*w+w/2+x)*4+3]<241)throw Error('shell gap at '+yaw)
         }
-        const next=Number(glows[1].style.opacity)
+        // 0.9.1 animated an independent backlight over a grey panel. The
+        // new screen is opaque and only the shading of the glass changes.
+        const next=typeof glows==='undefined' ? 1-Number(walls[1].overlay.style.opacity)
+                                              : Number(glows[1].style.opacity)
         if(yaw)peak=Math.max(peak,Math.abs(next-opacity))
         opacity=next
         // Track the same 66 physical positions on the two thin window rails.
@@ -85,7 +88,7 @@ def measure(browser, assets, reference=False):
             print(f"{name:8}  {'  /  '.join(values)}  /  peak {sample['peak']:.3f}")
             assert sample["metal"]["n"] > 0
             if not reference:
-                # Bound the animated backlight, not the perceived metal sheen.
+                # Bound the panel light modulation independently of the metal sheen.
                 assert 0 < sample["peak"] <= .025, sample
     finally:
         view.close()
