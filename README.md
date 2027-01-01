@@ -10,12 +10,18 @@
 
 前往 [GitHub Releases](https://github.com/Opendhuh/fieldnote-music/releases)，按平台选择安装包。
 
-- **Android 10 及以上** · [下载 v0.9.2 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.9.2/fieldnote-music-v0.9.2.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.2) · [上一版 v0.9.1](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.1)
+- **Android 10 及以上** · [下载 v0.9.3 APK](https://github.com/Opendhuh/fieldnote-music/releases/download/v0.9.3/fieldnote-music-v0.9.3.apk) · [查看发布页](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.3) · [上一版 v0.9.2](https://github.com/Opendhuh/fieldnote-music/releases/tag/v0.9.2)
 - **Windows x64** · 选择以 `D` 结尾的桌面版标签（如 `v0.4.8D`），下载以 `-setup.exe` 结尾的安装包。
 
 > 功能说明以 `main` 分支为准。安装包的功能以对应版本的发行说明为准。
 
 ## Android 版
+
+### v0.9.3 · 碎忆图集与繁花剧场
+
+选择「虚空碎忆」，打开「设置 → 配色与套装 → 碎忆图集」，即可导入 1–12 张照片。只留一张并关闭「主片保留当前专辑封面」，就能看到整张照片散成 34 块玻璃。点「恢复专辑封面」会清空自选列表，重新显示最近听过的专辑。
+
+「繁花剧场」换上珍珠白瓷面、酒红帷幕与鎏金卷草。除虚空碎忆和 HEX 外，12 套框架各有一套音乐合集徽章，方便分辨本地音乐和普通歌单。[查看本次更新](docs/releases/v0.9.3.md) · [碎忆图集操作指南](docs/android-void-shards.md)
 
 ### v0.9.2 · HEX DOCK 悬浮与停靠
 
@@ -81,11 +87,11 @@ HEX、CUBE 和 TAPE 在底座上围绕固定轴心旋转，转过棱角时保持
 
 不同音源提供的简介、作品数量和播放权限会有差异。单个音源暂不可用时仍可浏览其余结果。旧歌单缺少歌手标识时会尝试按原曲目查询，无法确认时可以手动选择。
 
-[v0.9.2 HEX DOCK 悬浮与停靠](docs/releases/v0.9.2.md) · [v0.9.1 HEX DOCK 磁悬浮底座](docs/releases/v0.9.1.md) · [v0.9.0 HEX FLIP 翻转屏](docs/releases/v0.9.0.md) · [v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
+[v0.9.3 碎忆图集与繁花剧场](docs/releases/v0.9.3.md) · [v0.9.2 HEX DOCK 悬浮与停靠](docs/releases/v0.9.2.md) · [v0.9.1 HEX DOCK 磁悬浮底座](docs/releases/v0.9.1.md) · [v0.9.0 HEX FLIP 翻转屏](docs/releases/v0.9.0.md) · [v0.8.4 HEX 悬浮播放器](docs/releases/v0.8.4.md) · [v0.8.3 星尘与窗口恢复](docs/releases/v0.8.3.md) · [v0.8.2 虚空碎忆与极光](docs/releases/v0.8.2.md) · [v0.8.1 插歌与排序](docs/releases/v0.8.1.md) · [v0.8.0 界面与桌搭](docs/releases/v0.8.0.md) · [v0.7.1 心动模式与在线更新](docs/releases/v0.7.1.md) · [v0.7.0 曲库重构](docs/releases/v0.7.0.md)
 
 ### 选择界面风格
 
-点「设置 → 配色与套装 → 风格框架」。原有 12 套框架可分别调整底板、强调色、封面、边框、歌词底纹和进度条。虚空碎忆整套启用，暂时隐藏自选背景与 ASCII 图片。切回原框架后恢复原有设置。想重来时，可以撤销上一次风格调整或恢复当前框架默认值。
+点「设置 → 配色与套装 → 风格框架」。原有 12 套框架可分别调整底板、强调色、封面、边框、歌词底纹和进度条。虚空碎忆使用独立的碎忆图集，暂时隐藏全局背景与 ASCII 图片。切回原框架后恢复原有设置。想重来时，可以撤销上一次风格调整或恢复当前框架默认值。
 
 | 方向 | 框架 | 主要特征 |
 | --- | --- | --- |
@@ -93,10 +99,10 @@ HEX、CUBE 和 TAPE 在底座上围绕固定轴心旋转，转过棱角时保持
 | 新拟物 | 冷灰仪表、暗夜控制台 | 浮雕按键、凹槽与黑胶唱盘 |
 | 纸本与星图 | 暖纸手账、深空天文台 | 相纸、页边线和星轨 |
 | 实验器材 | 冰川实验室、复古示波器 | 透明光盘、双卷轴与示波曲线 |
-| 构成主义与极繁主义 | 红楔、繁花剧场 | 斜轴切歌、拱形舞台与花饰 |
+| 构成主义与极繁主义 | 红楔、繁花剧场 | 斜轴切歌、珍珠白舞台与酒红帷幕 |
 | 未来主义与粗野主义 | 光轨、粗印 | 环轨进度、粗边与分段切换 |
 | 悬浮硬件 | HEX | 磁悬浮底座、三款可换机身、桌搭屏、记忆刻盘 |
-| 光学 | 虚空碎忆 | 封面碎片、弧形星尘带、冷暖光幕与无框播放控件 |
+| 光学 | 虚空碎忆 | 自选图集、封面碎片、弧形星尘带、冷暖光幕与无框播放控件 |
 
 ### MK-I 曲库与双 UR 卡片
 
