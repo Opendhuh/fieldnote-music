@@ -55,18 +55,19 @@ void main(){
   float brightness=dot(image,vec3(.2126,.7152,.0722));
   vec3 rays=film(lightField);
   // Moody obsidian base when unlit, blooming dramatically when light curtains pass
-  vec3 c=mix(image,vec3(brightness),.26)*(.29+.18*depth+.11*activeArt);
+  float depthLift=.42+.58*depth;
+  vec3 c=mix(image,vec3(brightness),.34-.10*depth)*(.20+.28*depth+.11*activeArt);
   c*=mix(vec3(.78,.91,1.),vec3(1.,.88,.76),staticSide);
-  c+=light*(.018+.028*depth)*(.35+.65*hot);
-  c=screenBlend(c,rays*(.40+.215*depth+.11*pitch));
-  c+=mix(light,coreHot,.65)*reflection*(.085+.11*depth)*(.35+.65*clamp(fieldEnergy,0.,1.2));
+  c+=light*(.014+.034*depth)*(.35+.65*hot);
+  c=screenBlend(c,rays*(.32+.28*depth+.11*pitch));
+  c+=mix(light,coreHot,.65)*reflection*(.065+.13*depth)*(.35+.65*clamp(fieldEnergy,0.,1.2));
   float spec=bell((px-1.8)/.78);
   // Overexposed white-hot facet bevel & razor rim highlight as wave glides across
-  c+=mix(light,coreHot,clamp(.35+.55*catches,0.,1.))*((.025+.035*arc+.14*uClock.w+.58*catches)*bevel);
-  c+=mix(light,coreHot,clamp(.08+.32*reflection+.52*catches,0.,1.))*rim*(.45*strength+catches*3.1);
-  c+=mix(light,coreHot,.45)*(.08+.92*catches)*spec;
-  c+=light*(.028+.54*catches)*exp(-px*.085);
+  c+=mix(light,coreHot,clamp(.35+.55*catches,0.,1.))*((.022+.035*arc+.14*uClock.w+.60*catches)*bevel*depthLift);
+  c+=mix(light,coreHot,clamp(.08+.32*reflection+.52*catches,0.,1.))*rim*(.42*strength+catches*3.2)*depthLift;
+  c+=mix(light,coreHot,.45)*(.07+.94*catches)*spec*depthLift;
+  c+=light*(.024+.54*catches)*exp(-px*.085)*depthLift;
   // Only the polygon edges need antialiasing on our single-sample color target.
   float coverage=smoothstep(-.32,.72,px*uDpr);
-  color=vec4(c,coverage*min(1.,.62+.30*depth+.24*rim+.05*activeArt));
+  color=vec4(c,coverage*min(1.,.48+.44*depth+.24*rim*depthLift+.06*activeArt));
 }

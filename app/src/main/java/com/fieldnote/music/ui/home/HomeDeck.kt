@@ -148,7 +148,7 @@ internal fun PlayerDeck(
         val background = when (id) {
             "scope" -> Color(0xFF081614)
             "alloy" -> Color(0xFF11191A)
-            "maximal" -> Color(0xFF57104D)
+            "maximal" -> Color(0xFF3E0E2E)
             "graphite", "brutal" -> Color(0xFF131417)
             else -> Colors.SurfaceRaised
         }
@@ -260,7 +260,9 @@ private fun DeckCover(
     val frame = when {
         id == "paper" -> Modifier.rotate(if (quiet) 0f else 4f).shadow(4.dp)
             .background(Color(0xFFFFFEF7)).padding(start = 5.dp, end = 5.dp, top = 5.dp, bottom = 14.dp)
-        id == "maximal" -> Modifier.border(2.dp, Colors.AccentLime, shape).padding(4.dp)
+        id == "maximal" -> Modifier.border(2.dp, Colors.AccentLime, shape).padding(3.dp)
+            .border(1.dp, Color(0xFFFFF4D6).copy(alpha = .78f), shape).padding(2.5.dp)
+            .border(1.dp, Color(0xFFD97896).copy(alpha = .75f), shape).padding(2.dp)
         id == "construct" -> Modifier.border(3.dp, Colors.SurfaceRaised, shape).padding(3.dp)
         id == "scope" -> Modifier.border(1.dp, Colors.AccentLime, shape).padding(2.dp)
         id == "night" -> Modifier.border(1.dp, Color(0x88EAF4FF), shape).padding(5.dp)

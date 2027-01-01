@@ -19,6 +19,7 @@ internal class GlassTexture(context: Context) : TextureView(context), TextureVie
     private var covers: List<Bitmap> = emptyList()
     private var animate = false
     private var easePause = false
+    private var shatterSingle = false
     private var impulse = Impulse()
     private var disposed = false
     private var clock = GlassClock()
@@ -31,13 +32,14 @@ internal class GlassTexture(context: Context) : TextureView(context), TextureVie
         surfaceTextureListener = this
     }
 
-    fun update(images: List<Bitmap>, moving: Boolean, pulse: Impulse, coast: Boolean) {
-        if (covers === images && moving == animate && pulse == impulse && coast == easePause) return
+    fun update(images: List<Bitmap>, moving: Boolean, pulse: Impulse, coast: Boolean, shatter: Boolean = false) {
+        if (covers === images && moving == animate && pulse == impulse && coast == easePause && shatter == shatterSingle) return
         covers = images
         animate = moving
         easePause = coast
+        shatterSingle = shatter
         impulse = pulse
-        worker?.update(images, moving, pulse, coast)
+        worker?.update(images, moving, pulse, coast, shatter)
     }
 
     // Focus changes can occur without a lifecycle or layout change, e.g. in split screen.
@@ -61,7 +63,7 @@ internal class GlassTexture(context: Context) : TextureView(context), TextureVie
         renderer.fail = { post { if (worker === renderer) onFailure() } }
         renderer.slow = { post { if (worker === renderer) onSlow() } }
         renderer.resize(width, height)
-        renderer.update(covers, animate, impulse, easePause)
+        renderer.update(covers, animate, impulse, easePause, shatterSingle)
     }
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
@@ -101,6 +103,7 @@ private class RenderLoop(
     private var context = E.EGL_NO_CONTEXT
     private var renderer: PrismRenderer? = null
     private var images: List<Bitmap> = emptyList()
+    private var shatterSingle = false
     private var upload = true
     private var queued = false
     private var running = false
@@ -154,10 +157,11 @@ private class RenderLoop(
         }
     }
 
-    fun update(covers: List<Bitmap>, animated: Boolean, pulse: Impulse, easePause: Boolean) {
+    fun update(covers: List<Bitmap>, animated: Boolean, pulse: Impulse, easePause: Boolean, shatter: Boolean) {
         handler.post {
-            if (images !== covers) {
+            if (images !== covers || shatterSingle != shatter) {
                 images = covers
+                shatterSingle = shatter
                 upload = true
             }
             if (running != animated || (clock.coasting && !easePause)) {
@@ -212,7 +216,7 @@ private class RenderLoop(
             if (renderer == null) open()
             val scene = checkNotNull(renderer)
             if (upload) {
-                scene.setCovers(images)
+                scene.setCovers(images, shatterSingle)
                 upload = false
             }
             // A zero-size or transiently invalid window is common during a task switch.
@@ -235,7 +239,7 @@ private class RenderLoop(
             }
             scene.draw(viewport.sceneWidth, viewport.sceneHeight, density * viewport.scale, clock.elapsedMs,
                 impulse.kick(frameTimeNanos), impulse.flash(frameTimeNanos), x, y,
-                viewport.outputWidth, viewport.outputHeight, clock.particles)
+                viewport.outputWidth, viewport.outputHeight, clock.particles, shatterSingle)
             check(E.eglSwapBuffers(display, surface)) { "eglSwapBuffers 0x${E.eglGetError().toString(16)}" }
             if (running && clock.frozen) {
                 running = false

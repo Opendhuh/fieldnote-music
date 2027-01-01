@@ -65,7 +65,7 @@ fun PlayerArtwork(
     Box(modifier.playingFrame(appearance, playing), contentAlignment = Alignment.Center) {
         when {
             !custom && id == "construct" -> ConstructSleeve(track, idx)
-            !custom && id == "maximal" -> FloralSleeve(track)
+            !custom && id == "maximal" -> MaximalSleeve(track)
             !custom && id == "future" -> OrbitSleeve(track, progress)
             cover == CoverStyle.VINYL_RECORD -> Turntable(track, playing)
             cover == CoverStyle.TRANSPARENT_CD -> CompactDisc(track, playing)
@@ -366,60 +366,228 @@ private fun BoxScope.ConstructSleeve(track: Track, idx: String) {
 }
 
 @Composable
-private fun BoxScope.FloralSleeve(track: Track) {
-    val gold = Colors.AccentLime
+private fun BoxScope.MaximalSleeve(track: Track) {
+    val gold = Color(0xFFC69332)
+    val deepGold = Color(0xFF9C6D1E)
+    val burgundy = Color(0xFF7D1B3D)
+    val rose = Color(0xFFC9607E)
+    val celadon = Color(0xFF478E87)
+    val pearl = Color(0xFFFFFCF5)
     val quiet = Colors.ReduceMotion
-    val bloom = remember(track.id) { Animatable(if (quiet) 1f else 0f) }
+    val reveal = remember(track.id) { Animatable(if (quiet) 1f else 0f) }
     LaunchedEffect(track.id, quiet) {
-        if (quiet) bloom.snapTo(1f) else bloom.animateTo(1f, tween(510))
+        if (quiet) reveal.snapTo(1f) else reveal.animateTo(1f, tween(520))
     }
-    val stage = RoundedCornerShape(20.dp)
-    Box(Modifier.matchParentSize().clip(stage).background(Colors.SurfaceRaised).border(2.dp, gold, stage)) {
-        if (!quiet) Canvas(Modifier.matchParentSize()) {
-            repeat(30) {
-                drawArc(Color(0xff7d1c5f).copy(alpha = .45f), it * 12f, 6f, true,
-                    Offset(-center.x, -center.y), Size(size.width * 2, size.height * 2))
-            }
-        }
-    }
-    val arch = RoundedCornerShape(48, 48, 3, 3)
-    Album(track, Modifier.fillMaxWidth(.71f).fillMaxHeight(.8f).clip(arch)
-        .border(1.dp, gold, arch).padding(3.dp).border(3.dp, gold, arch).padding(3.dp).clip(arch))
-    if (!quiet) Canvas(Modifier.matchParentSize()) {
-        val w = size.width
-        val colors = listOf(Color(0xfff86591), Color(0xffa593ff), Color(0xffffb232),
-            Color(0xffed79b9), Color(0xffffc34b), Color(0xff7daffc))
-        repeat(2) { side ->
-            fun x(fraction: Float) = w * if (side == 0) fraction else (1f - fraction)
-            val mint = Color(0xff83ce91)
-            drawPath(Path().apply {
-                moveTo(x(.082f), w * .88f)
-                cubicTo(x(.24f), .60f * w, x(-.05f), .31f * w, x(.34f), .08f * w)
-            }, mint, style = Stroke(w * .008f))
-            repeat(11) { i ->
-                val sprig = Offset(x(.11f + .025f * sin(i.toFloat())), (.83f - .061f * i) * w)
-                rotate(if (i % 2 == 0) 36f else -36f, sprig) {
-                    drawOval(mint, sprig - Offset(.014f * w, .053f * w), Size(w * .028f, w * .088f))
+    val stage = RoundedCornerShape(22.dp)
+    Box(
+        Modifier.matchParentSize().clip(stage)
+            .background(
+                Brush.radialGradient(
+                    listOf(Color(0xFFFFFEF9), Color(0xFFF6EFE2), Color(0xFFEBE0CE))
+                )
+            )
+            .border(2.5.dp, gold, stage)
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            // 1. Subtle Versailles champagne-gold damask ogee tapestry lattice on pearl porcelain
+            if (!quiet) {
+                val cols = 6
+                val rows = 6
+                val cw = w / cols
+                val ch = h / rows
+                for (r in -1..rows) {
+                    for (c in -1..cols) {
+                        val ox = c * cw + (if (r % 2 == 0) 0f else cw * .5f)
+                        val oy = r * ch
+                        drawPath(Path().apply {
+                            moveTo(ox, oy - ch * .48f)
+                            cubicTo(ox + cw * .36f, oy - ch * .18f, ox + cw * .36f, oy + ch * .18f, ox, oy + ch * .48f)
+                            cubicTo(ox - cw * .36f, oy + ch * .18f, ox - cw * .36f, oy - ch * .18f, ox, oy - ch * .48f)
+                            close()
+                        }, gold.copy(alpha = .16f), style = Stroke(w * .003f))
+                    }
                 }
             }
-            val spots = listOf(.12f to .16f, .25f to .08f, .052f to .35f, .064f to .66f,
-                .16f to .82f, .07f to .92f)
-            spots.forEachIndexed { i, pair ->
-                val f = (bloom.value * 1.5f - (i % 3) * .24f).coerceIn(0f, 1f)
-                val radius = w * (if (i % 4 == 0) .084f else .048f) * f
-                if (radius > 0f) flower(Offset(x(pair.first), pair.second * w), radius, colors[i], gold)
+
+            // 2. Draped Baroque burgundy velvet opera swags contrasting against the pearl salon
+            repeat(2) { side ->
+                fun x(f: Float) = w * if (side == 0) f else (1f - f)
+                val swag = Path().apply {
+                    moveTo(x(0f), 0f)
+                    lineTo(x(.44f), 0f)
+                    cubicTo(x(.34f), h * .14f, x(.18f), h * .20f, x(.04f), h * .24f)
+                    lineTo(x(0f), h * .28f)
+                    close()
+                }
+                drawPath(swag, burgundy.copy(alpha = .90f))
+                drawPath(Path().apply {
+                    moveTo(x(.44f), 0f)
+                    cubicTo(x(.34f), h * .14f, x(.18f), h * .20f, x(.04f), h * .24f)
+                }, Color(0xFFE5BD62), style = Stroke(w * .0075f))
+                drawPath(Path().apply {
+                    moveTo(x(.38f), 0f)
+                    cubicTo(x(.29f), h * .11f, x(.15f), h * .16f, x(.03f), h * .19f)
+                }, rose.copy(alpha = .62f), style = Stroke(w * .0035f))
+                // Hanging golden opera tassel
+                val tx = x(.058f)
+                drawLine(deepGold, Offset(tx, h * .235f), Offset(tx, h * .315f), w * .0055f)
+                drawCircle(gold, w * .011f, Offset(tx, h * .242f))
+                drawPath(Path().apply {
+                    moveTo(tx, h * .308f); lineTo(tx - w * .016f, h * .355f); lineTo(tx + w * .016f, h * .355f); close()
+                }, gold)
+            }
+
+            // 3. Inner Rococo gilded filigree frame + delicate gold & rose bead border
+            val pad = w * .038f
+            drawRoundRect(
+                gold.copy(alpha = .78f), Offset(pad, pad), Size(w - 2 * pad, h - 2 * pad),
+                androidx.compose.ui.geometry.CornerRadius(w * .045f, w * .045f),
+                style = Stroke(w * .0045f)
+            )
+            for (k in 0..11) {
+                val py = h * (.18f + k * .058f)
+                val bead = if (k % 2 == 0) gold else rose.copy(alpha = .85f)
+                drawCircle(bead, w * .0055f, Offset(pad, py))
+                drawCircle(bead, w * .0055f, Offset(w - pad, py))
+            }
+            // Concave Rococo shell flourishes in the bottom corners
+            repeat(2) { side ->
+                fun x(f: Float) = w * if (side == 0) f else (1f - f)
+                val origin = Offset(x(.04f), h * .96f)
+                repeat(5) { i ->
+                    val a = Math.toRadians((if (side == 0) -78.0 else -102.0) + (if (side == 0) 1 else -1) * i * 16.0)
+                    val len = w * (.095f - kotlin.math.abs(i - 2) * .012f)
+                    val tip = Offset(origin.x + cos(a).toFloat() * len, origin.y + sin(a).toFloat() * len)
+                    drawLine(deepGold.copy(alpha = .75f), origin, tip, w * .0045f)
+                    drawCircle(rose.copy(alpha = .85f), w * .006f, tip)
+                }
             }
         }
-        flower(Offset(center.x, w * .06f), w * .055f, Color(0xfff4dd89), Color(0xfffa8ac0))
     }
-}
 
-private fun DrawScope.flower(position: Offset, r: Float, petals: Color, core: Color) {
-    repeat(10) {
-        rotate(it * 36f, position) {
-            drawOval(petals, position - Offset(r * .20f, r), Size(r * .40f, r * .94f))
+    // Versailles gilded & pearled arched mirror frame holding the album artwork
+    val arch = RoundedCornerShape(48, 48, 6, 6)
+    Album(
+        track,
+        Modifier.fillMaxWidth(.67f).fillMaxHeight(.74f)
+            .clip(arch)
+            .border(2.5.dp, gold, arch).padding(3.dp)
+            .border(1.2.dp, pearl, arch).padding(2.5.dp)
+            .border(1.5.dp, deepGold, arch).padding(2.dp)
+            .clip(arch)
+    )
+
+    // Foreground Baroque & Rococo gilded scrollwork, rocaille shell crown, cameos & hanging pearl swags
+    if (!quiet) Canvas(Modifier.matchParentSize()) {
+        val w = size.width
+        val h = size.height
+        val s = reveal.value.coerceIn(0f, 1f)
+
+        fun cameoOval(c: Offset, rx: Float, ry: Float, fill: Color) {
+            drawOval(fill, c - Offset(rx, ry), Size(2 * rx, 2 * ry))
+            drawOval(deepGold, c - Offset(rx, ry), Size(2 * rx, 2 * ry), style = Stroke(w * .0055f))
+            drawOval(pearl.copy(alpha = .88f), c - Offset(rx * .72f, ry * .72f), Size(1.44f * rx, 1.44f * ry), style = Stroke(w * .003f))
         }
+
+        // 1. Rocaille Shell Cartouche Crown perched at the apex of the gilded arch
+        val crown = Offset(center.x, h * .115f)
+        repeat(9) { i ->
+            val ang = Math.toRadians(-158.0 + i * 17.0)
+            val len = w * (.082f - kotlin.math.abs(i - 4) * .008f) * s
+            val tip = Offset(crown.x + cos(ang).toFloat() * len, crown.y + sin(ang).toFloat() * len)
+            drawLine(if (i % 2 == 0) deepGold else rose, crown, tip, w * .006f, StrokeCap.Round)
+            drawCircle(gold, w * .0075f * s, tip)
+        }
+        // Symmetrical C-scroll wings flanking the shell crown
+        repeat(2) { side ->
+            val dir = if (side == 0) -1f else 1f
+            drawPath(Path().apply {
+                moveTo(crown.x + dir * w * .04f, crown.y - h * .005f)
+                cubicTo(
+                    crown.x + dir * w * .15f * s, crown.y - h * .07f * s,
+                    crown.x + dir * w * .24f * s, crown.y + h * .02f * s,
+                    crown.x + dir * w * .17f * s, crown.y + h * .045f * s
+                )
+                cubicTo(
+                    crown.x + dir * w * .13f * s, crown.y + h * .055f * s,
+                    crown.x + dir * w * .12f * s, crown.y + h * .018f * s,
+                    crown.x + dir * w * .15f * s, crown.y + h * .015f * s
+                )
+            }, deepGold, style = Stroke(w * .0065f, cap = StrokeCap.Round))
+            // Gold & rose bead swag curving down from crown to side scrolls
+            for (k in 1..4) {
+                val t = k / 5f
+                val px = crown.x + dir * w * (.09f + t * .19f) * s
+                val py = crown.y + h * (.01f + kotlin.math.sin(t * 3.14159f) * .032f)
+                drawCircle(if (k % 2 == 0) gold else rose, w * .006f * s, Offset(px, py))
+            }
+        }
+        cameoOval(crown, w * .032f * s, w * .038f * s, burgundy)
+        drawCircle(pearl, w * .009f * s, crown)
+
+        // 2. Symmetrical Baroque Acanthus S-Scrolls & Cameo Medallions along left & right sides
+        repeat(2) { side ->
+            fun x(f: Float) = w * if (side == 0) f else (1f - f)
+            val dir = if (side == 0) 1f else -1f
+
+            // Upper-to-mid gilded S-scroll volute
+            drawPath(Path().apply {
+                moveTo(x(.145f), h * .30f)
+                cubicTo(x(.025f), h * .35f, x(.030f), h * .50f, x(.130f), h * .54f)
+                cubicTo(x(.040f), h * .60f, x(.035f), h * .76f, x(.150f), h * .82f)
+            }, deepGold.copy(alpha = .92f), style = Stroke(w * .0075f, cap = StrokeCap.Round))
+
+            // Fine inner Rococo gold filigree echo curve
+            drawPath(Path().apply {
+                moveTo(x(.135f), h * .33f)
+                cubicTo(x(.050f), h * .37f, x(.055f), h * .49f, x(.122f), h * .54f)
+                cubicTo(x(.060f), h * .60f, x(.055f), h * .74f, x(.140f), h * .80f)
+            }, gold.copy(alpha = .78f), style = Stroke(w * .0038f, cap = StrokeCap.Round))
+
+            // Curled volute spirals branching off the scroll
+            for (vy in listOf(.41f, .67f)) {
+                val anchor = Offset(x(.078f), h * vy)
+                drawPath(Path().apply {
+                    moveTo(anchor.x, anchor.y)
+                    cubicTo(
+                        anchor.x + dir * w * .055f * s, anchor.y - h * .045f * s,
+                        anchor.x + dir * w * .075f * s, anchor.y + h * .025f * s,
+                        anchor.x + dir * w * .038f * s, anchor.y + h * .020f * s
+                    )
+                }, deepGold.copy(alpha = .88f), style = Stroke(w * .0055f, cap = StrokeCap.Round))
+                drawCircle(rose, w * .007f * s, Offset(anchor.x + dir * w * .038f * s, anchor.y + h * .020f * s))
+            }
+
+            // Versailles Celadon & Rococo Rose Cameo Medallions nestled in the scroll curves
+            cameoOval(Offset(x(.095f), h * .54f), w * .028f * s, w * .038f * s, celadon)
+            drawCircle(pearl, w * .008f * s, Offset(x(.095f), h * .54f))
+            cameoOval(Offset(x(.110f), h * .78f), w * .022f * s, w * .028f * s, rose)
+        }
+
+        // 3. Bottom Baroque Cartouche Plinth with intertwined ribbon scrolls & bead garland
+        val baseY = h * .905f
+        repeat(2) { side ->
+            val dir = if (side == 0) -1f else 1f
+            drawPath(Path().apply {
+                moveTo(center.x + dir * w * .05f, baseY)
+                cubicTo(
+                    center.x + dir * w * .18f * s, baseY - h * .042f * s,
+                    center.x + dir * w * .28f * s, baseY + h * .038f * s,
+                    center.x + dir * w * .34f * s, baseY - h * .018f * s
+                )
+            }, deepGold, style = Stroke(w * .0065f, cap = StrokeCap.Round))
+            for (k in 1..4) {
+                val t = k / 5f
+                val px = center.x + dir * w * (.07f + t * .23f) * s
+                val py = baseY + h * (.012f + kotlin.math.sin(t * 3.14159f) * .022f)
+                drawCircle(if (k % 2 == 0) gold else rose, w * .0055f * s, Offset(px, py))
+            }
+        }
+        // Central bottom burgundy & pearl oval cameo clasp
+        cameoOval(Offset(center.x, baseY), w * .046f * s, w * .028f * s, burgundy)
+        drawCircle(Color(0xFFE5BD62), w * .014f * s, Offset(center.x, baseY))
+        drawCircle(pearl, w * .0065f * s, Offset(center.x, baseY))
     }
-    drawCircle(core, r * .31f, position)
-    drawCircle(Color(0xff511446), r * .12f, position)
 }

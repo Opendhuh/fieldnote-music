@@ -37,13 +37,16 @@ internal class PrismRenderer(context: Context) {
     private var flashLocation = -1
     private var densityLocation = -1
     private var countLocation = -1
+    private var shatterLocation = -1
     private var vertexCount = 0
     private var widthPx = 0
     private var heightPx = 0
     private var layerCount = 0
+    private var texSize = 0
 
     private companion object {
         const val SIZE = 384
+        const val SINGLE_SIZE = 768
         const val ARRAY = GL.GL_TEXTURE_2D_ARRAY
         const val HEADER = "#version 300 es\nprecision highp float;\n"
     }
@@ -63,6 +66,7 @@ internal class PrismRenderer(context: Context) {
             tiltLocation = uniform(shards, "uTilt")
             densityLocation = uniform(shards, "uDpr")
             countLocation = uniform(shards, "uLayerCount")
+            shatterLocation = uniform(shards, "uShatterSingle")
             flashLocation = uniform(prism, "uFlash")
             GL.glUseProgram(shards)
             GL.glUniform1i(uniform(shards, "uImages"), 0)
@@ -168,33 +172,38 @@ internal class PrismRenderer(context: Context) {
     private var pixels: ByteBuffer? = null
 
     /** The first bitmap is the current cover. No caller-owned bitmap is kept or recycled. */
-    fun setCovers(bitmaps: List<Bitmap>) {
+    fun setCovers(bitmaps: List<Bitmap>, shatterSingle: Boolean = false) {
         check(shards != 0)
         val count = bitmaps.size.coerceIn(1, PrismMesh.MAX_COVERS)
+        val size = if (shatterSingle && count == 1 && bitmaps.isNotEmpty()) SINGLE_SIZE else SIZE
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glBindTexture(ARRAY, textures[0])
-        if (count != layerCount) {
+        if (count != layerCount || size != texSize) {
             GL.glTexImage3D(
-                ARRAY, 0, GL.GL_RGBA8, SIZE, SIZE, count, 0,
+                ARRAY, 0, GL.GL_RGBA8, size, size, count, 0,
                 GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, null,
             )
             checkGl("cover allocation")
+            texSize = size
         }
 
-        // Reuse just one square and one native upload buffer, including across song changes.
-        val square = staging ?: Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
-            .also { staging = it }
-        val upload = pixels ?: ByteBuffer.allocateDirect(SIZE * SIZE * 4)
+        // Reuse one square and one native upload buffer per resolution, including across song changes.
+        val square = staging?.takeIf { it.width == size && it.height == size } ?: run {
+            staging?.recycle()
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { staging = it }
+        }
+        val neededBytes = size * size * 4
+        val upload = pixels?.takeIf { it.capacity() == neededBytes } ?: ByteBuffer.allocateDirect(neededBytes)
             .order(ByteOrder.nativeOrder()).also { pixels = it }
         val canvas = Canvas(square)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val dst = Rect(0, 0, SIZE, SIZE)
+        val dst = Rect(0, 0, size, size)
         val crop = Rect()
         for (i in 0 until count) {
             val cover = bitmaps.getOrNull(i)?.takeUnless { it.isRecycled }
             if (cover == null) {
                 paint.shader = LinearGradient(
-                    0f, 0f, SIZE.toFloat(), SIZE * .83f,
+                    0f, 0f, size.toFloat(), size * .83f,
                     intArrayOf(0xff455b76.toInt(), 0xff141d2b.toInt(), 0xff86604e.toInt()),
                     null, Shader.TileMode.CLAMP,
                 )
@@ -205,10 +214,10 @@ internal class PrismRenderer(context: Context) {
                     checkNotNull(cover.copy(Bitmap.Config.ARGB_8888, false))
                 } else cover
                 try {
-                    val size = minOf(image.width, image.height)
-                    val x = (image.width - size) / 2
-                    val y = (image.height - size) / 2
-                    crop.set(x, y, x + size, y + size)
+                    val side = minOf(image.width, image.height)
+                    val x = (image.width - side) / 2
+                    val y = (image.height - side) / 2
+                    crop.set(x, y, x + side, y + side)
                     canvas.drawColor(0xff030508.toInt())
                     canvas.drawBitmap(image, crop, dst, paint)
                 } finally {
@@ -219,7 +228,7 @@ internal class PrismRenderer(context: Context) {
             square.copyPixelsToBuffer(upload)
             upload.flip()
             GL.glTexSubImage3D(
-                ARRAY, 0, 0, 0, i, SIZE, SIZE, 1,
+                ARRAY, 0, 0, 0, i, size, size, 1,
                 GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, upload,
             )
         }
@@ -255,6 +264,7 @@ internal class PrismRenderer(context: Context) {
         width: Int, height: Int, density: Float, elapsedMs: Double,
         kick: Float, flash: Float, tiltX: Float, tiltY: Float,
         outputWidth: Int, outputHeight: Int, particleCount: Int,
+        shatterSingle: Boolean = false,
     ) {
         if (width <= 0 || height <= 0 || outputWidth <= 0 || outputHeight <= 0) return
         check(shards != 0)
@@ -288,6 +298,7 @@ internal class PrismRenderer(context: Context) {
         GL.glUniform4f(shardClock, phase, width.toFloat() / height, kick.coerceIn(-1f, 1f), brightness)
         GL.glUniform1f(densityLocation, density.coerceAtLeast(.25f))
         GL.glUniform1f(countLocation, layerCount.toFloat())
+        GL.glUniform1f(shatterLocation, if (shatterSingle && layerCount == 1) 1f else 0f)
         GL.glUniform2f(tiltLocation, tiltX, tiltY)
         GL.glDrawArraysInstanced(GL.GL_TRIANGLES, 0, vertexCount, 3)
         GL.glBindVertexArray(0)

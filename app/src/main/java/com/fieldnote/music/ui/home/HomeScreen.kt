@@ -229,17 +229,22 @@ private fun CollectionAction(icon: ImageVector, description: String, action: () 
 private fun PlaylistEntry(pl: PlaylistSummary, onClick: () -> Unit) {
     val accent = FieldnoteColors.AccentInk
     val ink = FieldnoteColors.TextPrimary
+    val detail = FieldnoteColors.BorderHairline
+    val surface = FieldnoteColors.SurfaceRaised
+    val frameworkId = homeId
     Row(
         Modifier.fillMaxWidth().homeAction(onClick = onClick).padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        val thumb = if (homeId == "maximal") CircleShape else RoundedCornerShape(minOf(10.dp, homeRadius))
+        val thumb = if (frameworkId == "maximal") CircleShape else RoundedCornerShape(minOf(10.dp, homeRadius))
         val optical = opticalLibrary
+        val borderWidth = if (homePoster) 1.8.dp else 1.dp
+        val borderColor = if (homePoster) ink else detail
         Box(
             if (optical) Modifier.size(24.dp)
-            else Modifier.size(46.dp).clip(thumb).background(FieldnoteColors.SurfaceRaised)
-                .border(1.dp, FieldnoteColors.BorderHairline, thumb),
+            else Modifier.size(46.dp).clip(thumb).background(surface)
+                .border(borderWidth, borderColor, thumb),
             contentAlignment = Alignment.Center
         ) {
             if (optical) {
@@ -248,14 +253,9 @@ private fun PlaylistEntry(pl: PlaylistSummary, onClick: () -> Unit) {
             } else if (pl.isFavorites) {
                 Icon(Icons.Rounded.Favorite, null, Modifier.size(24.dp), tint = accent)
             } else {
-                Canvas(Modifier.fillMaxSize().padding(5.dp)) {
-                    // Stable individual LP jackets even for lists with no artwork.
-                    val hub = Offset(size.width * (.28f + .09f * (pl.id % 5)), size.height * .62f)
-                    repeat(11) { i ->
-                        drawCircle(if (i % 3 == 0) accent else ink, size.width * (.16f + i * .056f),
-                            hub, style = Stroke(.8.dp.toPx()))
-                    }
-                    drawCircle(accent, size.width * .115f, hub)
+                val isLocal = pl.subtitle.contains("LOCAL", ignoreCase = true) || pl.name == "本地音乐"
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCollectionPrint(frameworkId, pl.id, isLocal, ink, accent, detail, surface)
                 }
             }
         }

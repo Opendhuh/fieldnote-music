@@ -25,14 +25,17 @@ class GlassMotionTest {
         for (i in 0 until data.limit() step 3 * stride) {
             val center = data[i + 4] to data[i + 5]
             faces[center] = faces.getOrDefault(center, 0) + 1
+            assertTrue(data[i + 6] in .16f..1f)
             assertTrue(data[i + 7].toInt() in 0 until PrismMesh.MAX_COVERS)
-            assertTrue(data[i + 10] in .022f.. .036f)
-            assertTrue(data[i + 11] in .048f.. .074f)
+            assertTrue(data[i + 10] in .018f.. .055f)
+            assertTrue(data[i + 11] in .040f.. .145f)
+            assertTrue(kotlin.math.abs(data[i + 15]) <= .80f)
             for (j in 16..17) assertTrue(data[i+j] in setOf(1f, 2f, 3f))
         }
-        assertEquals(27, faces.size)
-        assertEquals(13, faces.values.count { it == 4 })
-        assertEquals(14, faces.values.count { it == 3 })
+        assertEquals(34, faces.size)
+        assertTrue(faces.values.all { it in 3..5 })
+        assertTrue(faces.values.count { it == 3 } >= 10)
+        assertTrue(faces.values.count { it >= 4 } >= 10)
     }
 
     @Test fun pulseClampsRejectsReentryAndComesToRest() {
@@ -86,6 +89,28 @@ class GlassMotionTest {
         assertTrue(coverKeys(null, listOf("  ")).isEmpty())
         val urls = (1..20).map { "cover-$it" }
         assertEquals(listOf("now") + urls.take(11), coverKeys(" now ", listOf("now", "", "cover-1") + urls))
+    }
+
+    @Test fun customShardGalleryOverridesCoversAndTriggersSingleShatter() {
+        val recent = listOf("r1", "r2")
+        // Empty custom list falls back to track covers.
+        assertEquals(listOf("now", "r1", "r2"), shardImageKeys("now", recent, emptyList(), false))
+        assertFalse(isSingleShatter("now", emptyList(), false))
+
+        // Single custom image without keepCurrentCover triggers single-shatter mode.
+        assertEquals(listOf("/img/a.jpg"), shardImageKeys("now", recent, listOf("/img/a.jpg"), false))
+        assertTrue(isSingleShatter("now", listOf("/img/a.jpg"), false))
+
+        // Keeping current cover prepends slot 0 and disables single-shatter when a cover exists.
+        assertEquals(listOf("now", "/img/a.jpg"), shardImageKeys("now", recent, listOf("/img/a.jpg"), true))
+        assertFalse(isSingleShatter("now", listOf("/img/a.jpg"), true))
+        assertTrue(isSingleShatter(null, listOf("/img/a.jpg"), true))
+
+        // Multiple custom images cap at MAX_COVERS and disable single-shatter.
+        val many = (1..15).map { "/img/$it.jpg" }
+        assertEquals(many.take(12), shardImageKeys("now", recent, many, false))
+        assertEquals(listOf("now") + many.take(11), shardImageKeys("now", recent, many, true))
+        assertFalse(isSingleShatter("now", many, false))
     }
 
     @Test fun pauseGlidesToRestAtSamePhaseAcrossRefreshRates() {

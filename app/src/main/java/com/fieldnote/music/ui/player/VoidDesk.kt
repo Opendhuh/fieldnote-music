@@ -65,7 +65,7 @@ internal fun VoidDesk(
                 val verse = deskVerses(state.lyrics, state.positionMs)
                 Text(
                     verse.first.ifBlank { if (verse.second.isNotBlank()) "♪" else "暂无同步歌词" },
-                    modifier = Modifier.fillMaxWidth().opticalShade(.70f),
+                    modifier = Modifier.fillMaxWidth(),
                     textAlign = if (wide) TextAlign.End else TextAlign.Start,
                     fontFamily = SansFont, fontSize = if (compact) 16.sp else 19.sp,
                     lineHeight = 26.sp, letterSpacing = 1.3.sp, color = hudWhite,
@@ -128,7 +128,7 @@ internal fun VoidDesk(
 private fun HudDeskTrack(state: PlaybackUiState, controls: Boolean, compact: Boolean) {
     val track = state.currentTrack
     val menu = LocalTrackMenu.current
-    Column(Modifier.fillMaxWidth().opticalShade()) {
+    Column(Modifier.fillMaxWidth()) {
         HudIndex(state, showQuality = false)
         Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(track?.title?.uppercase() ?: "待机中", modifier = Modifier.weight(1f),
@@ -161,7 +161,7 @@ private fun HudClock(seconds: Boolean, wide: Boolean, compact: Boolean) {
         }
     }
     val stamp = deskTime(now).stamp
-    Column(Modifier.fillMaxWidth().opticalShade(), horizontalAlignment = if (wide) Alignment.End else Alignment.Start) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (wide) Alignment.End else Alignment.Start) {
         Text(now.format(hudDate).uppercase(), color = hudBlue, fontFamily = MonoFont, fontSize = 11.sp,
             letterSpacing = 1.5.sp)
         BoxWithConstraints {

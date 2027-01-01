@@ -84,7 +84,7 @@ private fun HolographicUrCard(
     val theatre = id == "maximal"
     val detail = homeDetail
     val fill = when {
-        theatre -> if (daily) Color(0xFFEB9BC2) else Color(0xFFFDD46A)
+        theatre -> if (daily) Color(0xFF1E565B) else Color(0xFF6E1736)
         id == "graphite" && daily -> Color(0xFFEEEADD)
         id == "paper" -> if (daily) Color(0xFFF9F4E7) else Color(0xFF7C4331)
         id == "construct" -> if (daily) detail else Color(0xFF191917)
@@ -96,7 +96,7 @@ private fun HolographicUrCard(
     }
     val ink = readableOn(
         when {
-            theatre -> Color(0xFF311037)
+            theatre -> Color(0xFFF6D983)
             id == "graphite" || id == "alloy" || id == "brutal" -> Color(0xFF141515)
             id == "paper" -> if (daily) Color(0xFF78442D) else Color(0xFFFFF5DE)
             id == "construct" -> if (daily) Color(0xFF151515) else Color(0xFFFFF8E5)

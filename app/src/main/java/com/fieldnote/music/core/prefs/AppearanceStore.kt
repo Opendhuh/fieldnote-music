@@ -32,7 +32,9 @@ data class AppearanceConfig(
     val miniAurora: Boolean = true,
     val voidDeskClock: Boolean = true,
     val voidDeskSeconds: Boolean = false,
-    val voidDeskLyrics: Boolean = true
+    val voidDeskLyrics: Boolean = true,
+    val voidShardImages: List<String> = emptyList(),
+    val voidShardKeepCurrentCover: Boolean = false
 ) {
     internal fun normalized() = copy(
         progressStyle = if (followProgress) framework.progress else progressStyle,
@@ -40,7 +42,8 @@ data class AppearanceConfig(
         coverStyle = if (followCover) framework.cover else coverStyle,
         asciiColumns = asciiColumns.coerceIn(64, 144),
         customBgBlur = customBgBlur.coerceIn(0f, 48f),
-        customBgDim = customBgDim.coerceIn(0f, 1f)
+        customBgDim = customBgDim.coerceIn(0f, 1f),
+        voidShardImages = voidShardImages.asSequence().map(String::trim).filter { it.isNotEmpty() }.distinct().take(12).toList()
     )
 
     // Never roll back a global setting or a replaced image when undoing a preset change.
@@ -84,6 +87,9 @@ internal object AppearanceCodec {
             voidDeskClock = map["voidDeskClock"] != false,
             voidDeskSeconds = map["voidDeskSeconds"] == true,
             voidDeskLyrics = map["voidDeskLyrics"] != false,
+            voidShardImages = (map["voidShardImages"] as? String)
+                ?.split('\n')?.map(String::trim)?.filter { it.isNotEmpty() } ?: emptyList(),
+            voidShardKeepCurrentCover = map["voidShardKeepCurrentCover"] == true,
             autoFallbackToBili = map["autoFallbackToBili"] != false,
             hapticEnabled = map["hapticEnabled"] != false,
             showSplashScreen = map["showSplashScreen"] != false
@@ -113,11 +119,12 @@ class AppearanceStore(context: Context) {
         val before = System.currentTimeMillis()
         val dir = context.filesDir
         CoroutineScope(Dispatchers.IO).launch {
-            val owned = Regex("(?:ascii_art|custom_bg)_-?[0-9]+[.]jpg")
+            val owned = Regex("(?:ascii_art|custom_bg|void_shard)_-?[0-9]+[.]jpg")
             dir.listFiles()?.forEach { image ->
                 val saved = config.value
                 if (image.name.matches(owned) && image.lastModified() < before &&
-                    image.absolutePath != saved.customBgPath && image.absolutePath != saved.asciiImagePath) {
+                    image.absolutePath != saved.customBgPath && image.absolutePath != saved.asciiImagePath &&
+                    image.absolutePath !in saved.voidShardImages) {
                     image.delete()
                 }
             }
@@ -167,6 +174,8 @@ class AppearanceStore(context: Context) {
             .putBoolean("voidDeskClock", next.voidDeskClock)
             .putBoolean("voidDeskSeconds", next.voidDeskSeconds)
             .putBoolean("voidDeskLyrics", next.voidDeskLyrics)
+            .putString("voidShardImages", next.voidShardImages.joinToString("\n"))
+            .putBoolean("voidShardKeepCurrentCover", next.voidShardKeepCurrentCover)
             .putString("customBgPath", next.customBgPath)
             .putFloat("customBgBlur", next.customBgBlur)
             .putFloat("customBgDim", next.customBgDim)

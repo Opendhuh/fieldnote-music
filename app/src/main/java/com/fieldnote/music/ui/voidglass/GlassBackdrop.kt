@@ -31,28 +31,37 @@ import com.fieldnote.music.core.ui.rememberDeskQuiet
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.io.File
 
 private val night = Color(0xFF030508)
 internal enum class GlassPage { LIBRARY, PLAYER, DATA, SETTINGS, LIST }
 
 @Composable
 internal fun GlassBackdrop(
-    track: Track?, playing: Boolean, page: GlassPage, history: DiaryCalendarDao, obscured: Boolean
+    track: Track?, playing: Boolean, page: GlassPage, history: DiaryCalendarDao, obscured: Boolean,
+    customImages: List<String> = emptyList(), keepCurrentCover: Boolean = false
 ) {
     val pulse = LocalGlassPulse.current
     val context = LocalContext.current.applicationContext
     val covers by remember(history) { history.observeRecentCovers() }.collectAsState(initial = emptyList())
-    val keys = remember(track?.coverUrl, covers) { coverKeys(track?.coverUrl, covers) }
+    val keys = remember(track?.coverUrl, covers, customImages, keepCurrentCover) {
+        shardImageKeys(track?.coverUrl, covers, customImages, keepCurrentCover)
+    }
+    val shatterSingle = remember(track?.coverUrl, customImages, keepCurrentCover) {
+        isSingleShatter(track?.coverUrl, customImages, keepCurrentCover)
+    }
     var images by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    LaunchedEffect(keys) {
+    LaunchedEffect(keys, shatterSingle) {
         if (keys.isEmpty()) { images = emptyList(); return@LaunchedEffect }
         val gate = Semaphore(3)
-        val pending = keys.map { url ->
+        val decodeSize = if (shatterSingle) 768 else 384
+        val pending = keys.map { key ->
             async(Dispatchers.IO) {
                 gate.withPermit {
+                    val data: Any = File(key).takeIf { it.isFile } ?: if (key.startsWith("/")) return@withPermit null else key
                     withTimeoutOrNull(4500L) {
                         val result = context.imageLoader.execute(ImageRequest.Builder(context)
-                            .data(url).size(384).scale(Scale.FIT).allowHardware(false).build())
+                            .data(data).size(decodeSize).scale(Scale.FIT).allowHardware(false).build())
                         (result.drawable as? BitmapDrawable)?.bitmap
                     }
                 }
@@ -105,7 +114,8 @@ internal fun GlassBackdrop(
         }, modifier = Modifier.fillMaxSize(), onRelease = { it.dispose(); view = null },
             update = {
                 it.onSlow = { slow = true }
-                it.update(images, animate, impulse, coast = !playing && track != null && !quiet && !slow)
+                it.update(images, animate, impulse, coast = !playing && track != null && !quiet && !slow,
+                    shatter = shatterSingle && images.size == 1)
             }
         )
         view?.let { texture ->

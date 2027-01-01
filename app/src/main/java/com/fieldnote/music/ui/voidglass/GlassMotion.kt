@@ -70,3 +70,28 @@ internal class GlassClock(initialMs: Double = 0.0) {
 internal fun coverKeys(current: String?, recent: List<String>): List<String> =
     (listOfNotNull(current) + recent).asSequence().map(String::trim)
         .filter { it.isNotEmpty() }.distinct().take(PrismMesh.MAX_COVERS).toList()
+
+internal fun shardImageKeys(
+    current: String?,
+    recent: List<String>,
+    customImages: List<String>,
+    keepCurrentCover: Boolean
+): List<String> {
+    val custom = customImages.asSequence().map(String::trim)
+        .filter { it.isNotEmpty() }.distinct().take(PrismMesh.MAX_COVERS).toList()
+    if (custom.isEmpty()) return coverKeys(current, recent)
+    val active = current?.trim()?.takeIf { it.isNotEmpty() }
+    return if (keepCurrentCover && active != null) {
+        (listOf(active) + custom).distinct().take(PrismMesh.MAX_COVERS)
+    } else custom
+}
+
+internal fun isSingleShatter(
+    current: String?,
+    customImages: List<String>,
+    keepCurrentCover: Boolean
+): Boolean {
+    val custom = customImages.asSequence().map(String::trim).filter { it.isNotEmpty() }.distinct().take(2).toList()
+    if (custom.size != 1) return false
+    return !keepCurrentCover || current.isNullOrBlank()
+}

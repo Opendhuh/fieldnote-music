@@ -40,10 +40,32 @@ private fun Modifier.printSurface(radius: Dp, background: Color, pressed: Boolea
         drawRoundRect(background, cornerRadius = r)
         drawRoundRect(if (pressed) accent else ink, cornerRadius = r, style = Stroke(stroke))
         if (style == "maximal" && size.minDimension > 32.dp.toPx() && !FieldnoteColors.ReduceMotion) {
-            val inset = 3.dp.toPx()
-            drawRoundRect(accent.copy(alpha = .48f), Offset(inset, inset),
-                androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
-                CornerRadius((r.x - inset).coerceAtLeast(0f)), Stroke(.7.dp.toPx()))
+            val inset = 3.5.dp.toPx()
+            val w = size.width
+            val h = size.height
+            drawRoundRect(accent.copy(alpha = .58f), Offset(inset, inset),
+                androidx.compose.ui.geometry.Size(w - 2 * inset, h - 2 * inset),
+                CornerRadius((r.x - inset).coerceAtLeast(0f)), Stroke(.75.dp.toPx()))
+            if (size.minDimension > 54.dp.toPx()) {
+                // Rococo scalloped corner flourishes + pearl beading
+                val arcR = 6.5.dp.toPx()
+                val pearl = 1.4.dp.toPx()
+                val corners = listOf(
+                    Triple(Offset(inset, inset), 0f, Offset(inset + arcR * .72f, inset + arcR * .72f)),
+                    Triple(Offset(w - inset, inset), 90f, Offset(w - inset - arcR * .72f, inset + arcR * .72f)),
+                    Triple(Offset(w - inset, h - inset), 180f, Offset(w - inset - arcR * .72f, h - inset - arcR * .72f)),
+                    Triple(Offset(inset, h - inset), 270f, Offset(inset + arcR * .72f, h - inset - arcR * .72f))
+                )
+                for ((origin, startA, dot) in corners) {
+                    drawArc(
+                        accent.copy(alpha = .72f), startA, 90f, false,
+                        origin - Offset(arcR, arcR),
+                        androidx.compose.ui.geometry.Size(2 * arcR, 2 * arcR),
+                        style = Stroke(.95.dp.toPx())
+                    )
+                    drawCircle(Color(0xFFC85A78).copy(alpha = .85f), pearl, dot)
+                }
+            }
         }
     }
 }

@@ -4,13 +4,14 @@ in vec2 pt;
 out vec4 color;
 // Cylindrical & faceted vertical glass rib refraction offset (returns vec3: dx, dy, ribIntensity)
 vec3 prismLensPass(float x,float y,float p,float dir){
-  float basePos=dir>0.?mix(-.32,1.32,p):mix(1.32,-.32,p);
-  // 5 staggered vertical glass panes in front of the scene
-  float d0=x-basePos;
-  float d1=x-(basePos+dir*(.095+.055*(p-.5)));
-  float d2=x-(basePos-dir*(.088+.068*(p-.5)));
-  float d3=x-(basePos+dir*(.205-.045*(p-.5)));
-  float d4=x-(basePos-dir*(.195+.040*(p-.5)));
+  float basePos,o0,o1,o2,o3,o4;
+  prismRibs(p,dir,basePos,o0,o1,o2,o3,o4);
+  // 5 staggered vertical glass panes in front of the scene (synchronized with optics.glsl drift)
+  float d0=x-(basePos+o0);
+  float d1=x-(basePos+o1);
+  float d2=x-(basePos+o2);
+  float d3=x-(basePos+o3);
+  float d4=x-(basePos+o4);
   // Optical lens slope: -u * exp(-u^2) bends light smoothly across each rib, plus stepped pane jump
   float s0=-(d0/.062)*bell(d0/.062) + tanh(d0*26.)*bell(d0/.14)*.55;
   float s1=-(d1/.032)*bell(d1/.032) + tanh(d1*38.)*bell(d1/.075)*.50;

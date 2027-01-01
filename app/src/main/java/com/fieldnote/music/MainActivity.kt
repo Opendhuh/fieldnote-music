@@ -460,7 +460,9 @@ class MainActivity : ComponentActivity() {
                         else -> GlassPage.SETTINGS
                     }
                     GlassBackdrop(playbackState.currentTrack, playbackState.isPlaying, page, dao,
-                        obscured = showSplash || activeLoginSource != null)
+                        obscured = showSplash || activeLoginSource != null,
+                        customImages = appearance.voidShardImages,
+                        keepCurrentCover = appearance.voidShardKeepCurrentCover)
                 }
                 when {
                     showDeskMode && !inHex -> DeskModeScreen(

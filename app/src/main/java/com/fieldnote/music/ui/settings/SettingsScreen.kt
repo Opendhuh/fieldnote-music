@@ -50,7 +50,7 @@ private enum class Page(val title: String, val tag: String, val aliases: String 
     KITS("风格框架", "PRESETS", "预设 出厂 新拟物 构成主义 极繁主义 粗野主义 未来主义 工业风 悬浮终端 机身 外壳 工艺"),
     BASE("底板主题", "BASE", "背景色 浅色 深色"),
     ACCENT("信号强调色", "ACCENT", "强调色 颜色"),
-    WALL("全局背景图", "WALLPAPER", "模糊度 雾面 遮罩 壁纸"),
+    WALL("全局背景图", "WALLPAPER", "模糊度 雾面 遮罩 壁纸 碎忆 碎片 图集 封面"),
     ASCII("屏幕视效", "ASCII", "桌搭 字符画 密度 字符密度 草浪 底图"),
     VIEW("视窗与封面", "VIEWPORT", "黑胶 磁带 歌词 底纹 边框 CD"),
     PROGRESS("进度条模块", "PROGRESS", "波形 卡尺 示波器 星轨"),
@@ -96,7 +96,9 @@ fun SettingsScreen(
     }
     BackHandler(enabled = page != Page.ROOT && !searchOpen) { back() }
     Column(Modifier.fillMaxSize().background(C.CanvasBase).systemBarsPadding().padding(horizontal = 18.dp)) {
-        SectionTitle(page.title, page.tag, if (page == Page.ROOT) null else ::back) {
+        val headerTitle = if (optical && page == Page.WALL) "碎忆图集" else page.title
+        val headerTag = if (optical && page == Page.WALL) "SHARDS" else page.tag
+        SectionTitle(headerTitle, headerTag, if (page == Page.ROOT) null else ::back) {
             IconButton(onClick = { searchOpen = true }) {
                 Icon(Icons.Rounded.Search, "搜索设置", tint = C.TextPrimary)
             }
@@ -107,7 +109,8 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // The optical surface, art and ruler are one preset, not interchangeable modules.
-                if (optical && page in setOf(Page.BASE, Page.ACCENT, Page.WALL, Page.ASCII, Page.VIEW, Page.PROGRESS)) {
+                // WALL is released in Void Shards as the custom shard gallery (1–12 images).
+                if (optical && page in setOf(Page.BASE, Page.ACCENT, Page.ASCII, Page.VIEW, Page.PROGRESS)) {
                     SettingsPanel("虚空碎忆") {
                         SettingHint(when (page) {
                             Page.PROGRESS -> "轻点或拖动冷暖标尺跳转。切歌时只有光点、刻线和画面四角随碎片微颤，文字保持静止。"
@@ -124,7 +127,7 @@ fun SettingsScreen(
                     Page.ROOT -> {
                         FrameworkBanner(appearance) { go(Page.KITS) }
                         SettingsPanel("外观定制") {
-                            SettingLine(Icons.Rounded.Palette, Page.THEME.title, if (optical) "虚空碎忆 · 光学界面" else "底板、强调色、背景图与 ASCII 视效") { go(Page.THEME) }
+                            SettingLine(Icons.Rounded.Palette, Page.THEME.title, if (optical) "虚空碎忆 · ${voidShardSummary(appearance)}" else "底板、强调色、背景图与 ASCII 视效") { go(Page.THEME) }
                             SettingsRule()
                             SettingLine(Icons.Rounded.Album, Page.VIEW.title, if (optical) "最近听过 · 专辑碎片" else "边框材质、封面形态与歌词底纹") { go(Page.VIEW) }
                             SettingsRule()
@@ -143,7 +146,10 @@ fun SettingsScreen(
                     Page.THEME -> {
                         FrameworkBanner(appearance) { go(Page.KITS) }
                         if (optical) {
-                            SettingHint("27 块玻璃在 48 秒内缓缓漂移一周，冰青与熔橙每 16 秒交替。切回其他框架时恢复原有配色、背景图与封面样式。")
+                            SettingsPanel("碎忆图像") {
+                                SettingLine(Icons.Rounded.Image, "碎忆图集", voidShardSummary(appearance)) { go(Page.WALL) }
+                            }
+                            SettingHint("34 块碎玻璃在 48 秒内分层漂移，冰青与熔橙光幕自由交错。支持导入 1–12 张自选图片替换碎片封面，切回其他框架时自动恢复原有配色与背景图。")
                         } else {
                             SettingsPanel("配色") {
                                 SettingLine(Icons.Rounded.Dashboard, Page.BASE.title, appearance.themePreset.label) { go(Page.BASE) }
@@ -162,7 +168,7 @@ fun SettingsScreen(
                             SettingButton("恢复框架默认", Modifier.weight(1f)) { store.resetFramework() }
                             SettingButton("撤销上次修改", Modifier.weight(1f), enabled = undoAvailable) { store.undo() }
                         }
-                        SettingHint("各框架分别保留微调。自选背景图和 ASCII 图片在虚空碎忆中暂时隐藏。")
+                        SettingHint("各框架分别保留微调。ASCII 图片在虚空碎忆中暂时隐藏，背景图入口已作为「碎忆图集」独立生效。")
                     }
                     Page.KITS -> {
                         SettingHint("轻点切换框架，保留原有偏好。第 ${UiFramework.HEX.ordinal + 1} 项 HEX 可自由翻转机身。")
@@ -199,7 +205,12 @@ fun SettingsScreen(
                     Page.PROGRESS -> ProgressPanel(appearance, onUpdateAppearance)
                     Page.DATA -> DataPanel(errorLogCount, onOpenDiagnostics)
                     Page.SYSTEM -> SystemPanel(appearance, onUpdateAppearance)
-                    Page.WALL, Page.ASCII -> ImagePanel(page == Page.ASCII, appearance, onUpdateAppearance, onOpenDeskMode)
+                    Page.WALL -> if (optical) {
+                        VoidShardGalleryPanel(appearance, onUpdateAppearance, onOpenPlayer)
+                    } else {
+                        ImagePanel(false, appearance, onUpdateAppearance, onOpenDeskMode)
+                    }
+                    Page.ASCII -> ImagePanel(true, appearance, onUpdateAppearance, onOpenDeskMode)
                     Page.DESK -> {
                         SettingsPanel("信息显示") {
                             SettingLine(Icons.Rounded.Schedule, "全屏时钟", "跟随本地时间", checked = appearance.voidDeskClock) {
@@ -488,15 +499,29 @@ private fun FrameworkMark(f: UiFramework) {
                 drawLine(ink, xy(28, 48), xy(48, 35), 3 * u)
             }
             UiFramework.MAXIMAL -> {
-                box(accent, 7, 4, 40, 46, 20)
-                box(panel, 9, 6, 36, 42, 18)
-                box(accent, 11, 8, 32, 38, 16)
-                box(panel, 12, 9, 30, 36, 15)
-                repeat(8) { i -> rotate(45f * i) {
-                    drawOval(if (i % 2 == 0) ink else accent, xy(24, 13), Size(6*u, 12*u))
-                } }
-                drawCircle(base, 5 * u)
-                drawCircle(accent, 3 * u)
+                // Versailles pearl porcelain + gilded frame + Rococo shell crest & burgundy cameo
+                box(accent, 5, 4, 44, 46, 20)
+                box(panel, 7, 6, 40, 42, 18)
+                drawOval(accent, xy(13, 14), Size(28 * u, 30 * u), style = Stroke(1.6f * u))
+                drawOval(Color(0xFF7D1B3D), xy(16, 17), Size(22 * u, 24 * u))
+                drawOval(Color(0xFFFFFCF5).copy(alpha = .9f), xy(18, 19), Size(18 * u, 20 * u), style = Stroke(1f * u))
+                // Rocaille shell crown on top
+                repeat(5) { i ->
+                    val a = Math.toRadians(-145.0 + i * 27.5)
+                    drawLine(
+                        accent, xy(27, 14),
+                        Offset(27 * u + kotlin.math.cos(a).toFloat() * 7f * u, 14 * u + kotlin.math.sin(a).toFloat() * 7f * u),
+                        1.4f * u
+                    )
+                }
+                // Symmetric C-scroll side ears
+                for (dir in listOf(-1f, 1f)) {
+                    drawPath(Path().apply {
+                        moveTo((27 + dir * 13) * u, 21 * u)
+                        cubicTo((27 + dir * 20) * u, 18 * u, (27 + dir * 20) * u, 36 * u, (27 + dir * 13) * u, 35 * u)
+                    }, accent, style = Stroke(1.5f * u))
+                }
+                drawCircle(Color(0xFFFFFCF5), 2.5f * u, xy(27, 29))
             }
             UiFramework.BRUTAL -> {
                 box(ink, 7, 7, 44, 44)
